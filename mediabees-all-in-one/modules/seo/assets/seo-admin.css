@@ -1,0 +1,572 @@
+/* MediaBees All In One – SEO-Box */
+
+:root {
+	--mbaio-accent: #f7c508;
+	--mbaio-accent-hover: #e8b800;
+	--mbaio-accent-soft: #fef7d6;
+	--mbaio-accent-line: #c69d00;
+	--mbaio-ink: #1d2327;
+	--mbaio-focus: 0 0 0 2px #ffffff, 0 0 0 4px #1d2327;
+	--mbaio-good: #007017;
+	--mbaio-ok: #8a5a00;
+	--mbaio-bad: #b32d2e;
+	--mbaio-none: #50575e;
+	--mbaio-info: #2271b1;
+}
+
+/* WordPress-Buttons setzen display, das würde das hidden-Attribut aufheben. */
+.mbaio-seo [hidden] {
+	display: none !important;
+}
+
+.mbaio-seo__section {
+	padding: 0.25rem 0 1rem;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.mbaio-seo__section:last-child {
+	border-bottom: 0;
+}
+
+/* Spezifität nötig, um die Meta-Box-Styles von WordPress zu überschreiben. */
+#poststuff .mbaio-seo .mbaio-seo__heading {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 1rem 0 0.5rem;
+	padding: 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+#poststuff .mbaio-seo .mbaio-seo__heading::before {
+	content: "";
+	width: 4px;
+	height: 16px;
+	border-radius: 2px;
+	background: var(--mbaio-accent);
+}
+
+.mbaio-seo__notice {
+	margin: 0.75rem 0;
+	padding: 0.25rem 0.75rem;
+	background: var(--mbaio-accent-soft);
+	border: 1px solid #dcdfe3;
+	border-left: 4px solid var(--mbaio-accent-line);
+	border-radius: 8px;
+}
+
+.mbaio-field {
+	margin: 0 0 1rem;
+}
+
+.mbaio-field__label {
+	display: block;
+	margin-bottom: 0.25rem;
+	font-weight: 600;
+}
+
+.mbaio-field .description {
+	margin-top: 0.25rem;
+}
+
+.mbaio-fieldset {
+	margin: 0 0 1rem;
+}
+
+.mbaio-fieldset legend {
+	padding: 0;
+}
+
+.mbaio-checkbox {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.4rem;
+	margin: 0.5rem 0 0;
+}
+
+.mbaio-checkbox input[type="checkbox"] {
+	margin-top: 0.15rem;
+}
+
+.mbaio-checkbox__help {
+	margin: 0.1rem 0 0 1.6rem;
+}
+
+/* Zeichenzähler: Zustand immer auch als Text. */
+.mbaio-counter {
+	margin: 0.25rem 0 0;
+	padding-left: 0.6rem;
+	border-left: 4px solid var(--mbaio-none);
+	color: #1d2327;
+}
+
+.mbaio-counter--good {
+	border-left-color: var(--mbaio-good);
+}
+
+.mbaio-counter--ok {
+	border-left-color: var(--mbaio-ok);
+}
+
+.mbaio-counter--bad {
+	border-left-color: var(--mbaio-bad);
+}
+
+/* Google-Vorschau */
+.mbaio-snippet {
+	max-width: 600px;
+	padding: 1rem;
+	background: #fff;
+	border: 1px solid #dcdfe3;
+	border-radius: 14px;
+	box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06);
+	font-family: Arial, Helvetica, sans-serif;
+	overflow-wrap: anywhere;
+}
+
+.mbaio-snippet__site {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	margin-bottom: 0.4rem;
+}
+
+.mbaio-snippet__favicon {
+	flex: none;
+	width: 26px;
+	height: 26px;
+	border: 1px solid #dadce0;
+	border-radius: 50%;
+	background: #f1f3f4;
+}
+
+.mbaio-snippet__meta {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.3;
+	min-width: 0;
+}
+
+.mbaio-snippet__sitename {
+	color: #202124;
+	font-size: 14px;
+}
+
+.mbaio-snippet__url {
+	color: #4d5156;
+	font-size: 12px;
+}
+
+.mbaio-snippet__title {
+	margin-bottom: 0.25rem;
+	color: #1a0dab;
+	font-size: 20px;
+	line-height: 1.3;
+}
+
+.mbaio-snippet__desc {
+	color: #474747;
+	font-size: 14px;
+	line-height: 1.58;
+}
+
+/* Keywords */
+.mbaio-keywords {
+	margin: 0.75rem 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.mbaio-keyword {
+	margin: 0 0 0.75rem;
+}
+
+.mbaio-keyword__row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+#mbaio-seo-kw-add .dashicons {
+	vertical-align: text-bottom;
+}
+
+/* Analyse */
+.mbaio-seo__analysis[aria-busy="true"] {
+	opacity: 0.6;
+}
+
+.mbaio-analysis__summary {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	font-size: 14px;
+}
+
+.mbaio-analysis__summary-label {
+	font-weight: 600;
+}
+
+.mbaio-analysis__group {
+	margin: 0.5rem 0;
+	overflow: hidden;
+	border: 1px solid #dcdfe3;
+	border-radius: 12px;
+	background: #fff;
+}
+
+.mbaio-analysis__group > summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.6rem 0.75rem;
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.mbaio-analysis__group > summary::before {
+	content: "";
+	width: 0;
+	height: 0;
+	border-top: 5px solid transparent;
+	border-bottom: 5px solid transparent;
+	border-left: 6px solid currentColor;
+	transition: transform 0.15s ease-in-out;
+}
+
+.mbaio-analysis__group[open] > summary::before {
+	transform: rotate(90deg);
+}
+
+.mbaio-analysis__group > summary::-webkit-details-marker {
+	display: none;
+}
+
+.mbaio-analysis__group > summary:focus-visible {
+	outline: 2px solid #2271b1;
+	outline-offset: -2px;
+}
+
+.mbaio-checks {
+	margin: 0;
+	padding: 0 0.75rem 0.5rem;
+	list-style: none;
+}
+
+.mbaio-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5rem;
+	margin: 0;
+	padding: 0.4rem 0;
+	border-top: 1px solid #f0f0f1;
+}
+
+.mbaio-check:first-child {
+	border-top: 0;
+}
+
+.mbaio-analysis__time {
+	color: #50575e;
+	font-size: 12px;
+}
+
+.mbaio-analysis__error {
+	padding: 0.5rem 0.75rem;
+	border-left: 4px solid var(--mbaio-bad);
+	border-radius: 8px;
+	background: #fcf0f1;
+}
+
+/* Felder und Buttons im MediaBees-Stil */
+.mbaio-seo input[type="text"],
+.mbaio-seo input[type="url"],
+.mbaio-seo textarea {
+	border-radius: 8px;
+}
+
+.mbaio-seo .button {
+	border-radius: 8px;
+}
+
+.mbaio-seo #mbaio-seo-analyze {
+	min-height: 34px;
+	padding: 0 16px;
+	border: 1px solid var(--mbaio-accent-line);
+	background: var(--mbaio-accent);
+	color: var(--mbaio-ink);
+	font-weight: 600;
+}
+
+.mbaio-seo #mbaio-seo-analyze:hover {
+	border-color: var(--mbaio-ink);
+	background: var(--mbaio-accent-hover);
+	color: var(--mbaio-ink);
+}
+
+.mbaio-seo .button:focus,
+.mbaio-seo input:focus,
+.mbaio-seo textarea:focus {
+	outline: none;
+	box-shadow: var(--mbaio-focus);
+}
+
+.mbaio-counter {
+	border-radius: 2px;
+}
+
+/* Statusmarke: Form und Text, nicht nur Farbe. */
+.mbaio-badge {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 0.3rem;
+	min-width: 9.5rem;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.6;
+}
+
+.mbaio-badge__icon {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	background: var(--mbaio-none);
+}
+
+.mbaio-badge--good {
+	color: var(--mbaio-good);
+}
+
+.mbaio-badge--good .mbaio-badge__icon {
+	border-radius: 50%;
+	background: var(--mbaio-good);
+}
+
+.mbaio-badge--ok {
+	color: var(--mbaio-ok);
+}
+
+.mbaio-badge--ok .mbaio-badge__icon {
+	background: var(--mbaio-ok);
+}
+
+.mbaio-badge--bad {
+	color: var(--mbaio-bad);
+}
+
+.mbaio-badge--bad .mbaio-badge__icon {
+	width: 0;
+	height: 0;
+	border-right: 6px solid transparent;
+	border-bottom: 10px solid var(--mbaio-bad);
+	border-left: 6px solid transparent;
+	background: none;
+}
+
+.mbaio-badge--none {
+	color: var(--mbaio-none);
+}
+
+/* Hinweis: hohler Kreis, zählt nicht zur Bewertung. */
+.mbaio-badge--info {
+	color: var(--mbaio-info);
+}
+
+.mbaio-badge--info .mbaio-badge__icon {
+	box-sizing: border-box;
+	border: 2px solid var(--mbaio-info);
+	border-radius: 50%;
+	background: transparent;
+}
+
+.mbaio-analysis__summary .mbaio-badge,
+.mbaio-analysis__group > summary .mbaio-badge {
+	min-width: 0;
+}
+
+/* Spalte in der Beitragsliste */
+.column-mbaio_seo {
+	width: 11rem;
+}
+
+.column-mbaio_seo .mbaio-badge {
+	min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mbaio-analysis__group > summary::before {
+		transition: none;
+	}
+}
+
+@media (forced-colors: active) {
+	.mbaio-badge__icon,
+	.mbaio-badge--good .mbaio-badge__icon,
+	.mbaio-badge--ok .mbaio-badge__icon {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+
+	.mbaio-badge--bad .mbaio-badge__icon {
+		forced-color-adjust: none;
+		border-bottom-color: CanvasText;
+	}
+
+	.mbaio-badge--info .mbaio-badge__icon {
+		forced-color-adjust: none;
+		border-color: CanvasText;
+		background: transparent;
+	}
+}
+
+/* Social-Media-Vorschau */
+.mbaio-share {
+	display: flex;
+	flex-direction: column;
+	max-width: 520px;
+	margin: 0.5rem 0 1rem;
+	overflow: hidden;
+	background: #fff;
+	border: 1px solid #dcdfe3;
+	border-radius: 14px;
+	box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06);
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	overflow-wrap: anywhere;
+}
+
+.mbaio-share__image {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	aspect-ratio: 1.91 / 1;
+	overflow: hidden;
+	background: #f0f2f5;
+}
+
+/* Wie bei LinkedIn/Facebook: Bild mittig auf 1,91 : 1 zugeschnitten. */
+.mbaio-share__image img {
+	position: absolute;
+	inset: 0;
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.mbaio-share__noimage {
+	padding: 1rem;
+	color: #50575e;
+	font-size: 13px;
+	text-align: center;
+}
+
+.mbaio-share__body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+	padding: 0.75rem 1rem;
+	border-top: 1px solid #dcdfe3;
+	background: #f7f8fa;
+}
+
+.mbaio-share__host {
+	color: #50575e;
+	font-size: 12px;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+}
+
+.mbaio-share__title {
+	color: #1d2327;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.mbaio-share__desc {
+	color: #50575e;
+	font-size: 14px;
+	line-height: 1.45;
+}
+
+/* Bildauswahl */
+.mbaio-seo .mbaio-media {
+	max-width: 320px;
+	margin-top: 0.5rem;
+}
+
+.mbaio-seo .mbaio-media__preview {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 90px;
+	overflow: hidden;
+	border: 1px dashed #8c8f94;
+	border-radius: 10px;
+	background: #f6f7f7;
+}
+
+.mbaio-seo .mbaio-media__preview img {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: 200px;
+	object-fit: contain;
+}
+
+.mbaio-seo .mbaio-media__empty {
+	padding: 0.75rem;
+	color: #50575e;
+}
+
+.mbaio-seo .mbaio-media__info {
+	margin: 0.35rem 0 0;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.mbaio-seo .mbaio-media__info:empty {
+	display: none;
+}
+
+.mbaio-seo .mbaio-media__warning {
+	margin: 0.35rem 0 0;
+	color: var(--mbaio-ok);
+	font-size: 12px;
+}
+
+.mbaio-seo .mbaio-media__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 0.5rem 0 0;
+}
+
+/* Zeile des Moduls „Semantik“ unter der Google-Vorschau */
+.mbaio-seo .mbaio-sem-note {
+	margin: 0.75rem 0 0;
+	padding: 0.5rem 0.75rem;
+	border: 1px solid #dcdfe3;
+	border-left: 4px solid var(--mbaio-none);
+	border-radius: 8px;
+	background: #f6f7f7;
+}
+
+.mbaio-seo .mbaio-sem-note--ok,
+.mbaio-seo .mbaio-sem-note--ok-hint {
+	border-left-color: var(--mbaio-good);
+}
+
+.mbaio-seo .mbaio-sem-note--bad {
+	border-left-color: var(--mbaio-bad);
+}
+
+.mbaio-seo .mbaio-sem-note a {
+	margin-left: 0.25rem;
+	white-space: nowrap;
+}

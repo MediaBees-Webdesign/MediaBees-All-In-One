@@ -1,0 +1,129 @@
+/* ==========================================================================
+   MediaBees All In One – Weiterleitungen (ergänzt admin.css, gleiche Farben)
+   ========================================================================== */
+
+/* ---------- Sprungnavigation ---------- */
+
+.mbaio-jump ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0 0 20px;
+	padding: 0;
+	list-style: none;
+}
+
+.mbaio-jump li {
+	margin: 0;
+}
+
+.mbaio-wrap .mbaio-jump a {
+	display: inline-block;
+	padding: 6px 14px;
+	border: 1px solid var(--mbaio-border-strong);
+	border-radius: 999px;
+	color: var(--mbaio-ink);
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.mbaio-wrap .mbaio-jump a:hover {
+	border-color: var(--mbaio-accent);
+	color: var(--mbaio-accent);
+}
+
+/* ---------- Formular ---------- */
+
+.mbaio-redirect-form__grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 16rem);
+	gap: 16px 20px;
+	padding-top: 8px;
+}
+
+.mbaio-redirect-form__field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+}
+
+.mbaio-redirect-form__field .mbaio-setting__desc {
+	font-size: 12px;
+}
+
+.mbaio-wrap .mbaio-redirect-form__field input[type="text"],
+.mbaio-wrap .mbaio-redirect-form__field select {
+	width: 100%;
+	max-width: none;
+	min-height: 38px;
+	margin-top: auto;
+	padding: 0 12px;
+	font-family: Consolas, Monaco, monospace;
+	font-size: 13px;
+}
+
+.mbaio-wrap .mbaio-redirect-form__field select {
+	padding-right: 28px;
+	font-family: inherit;
+}
+
+.mbaio-redirect-form .mbaio-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	align-items: center;
+	margin: 18px 0 0;
+}
+
+.mbaio-wrap .mbaio-table-search input[type="search"]:focus {
+	border-color: var(--mbaio-accent);
+	outline: none;
+	box-shadow: var(--mbaio-focus);
+}
+
+/* ---------- Suche über der Tabelle ---------- */
+
+.mbaio-table-search {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+	margin: 4px 0 16px;
+}
+
+.mbaio-wrap .mbaio-table-search input[type="search"] {
+	width: min(100%, 22rem);
+	min-height: 36px;
+	padding: 0 12px;
+}
+
+/* ---------- Kleine Bildschirme ---------- */
+
+@media (max-width: 960px) {
+	.mbaio-redirect-form__grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+
+@media (forced-colors: active) {
+	.mbaio-badge,
+	.mbaio-wrap .mbaio-jump a {
+		border: 1px solid CanvasText;
+	}
+}
+
+/* Fehler im Formular */
+
+.mbaio-wrap .mbaio-redirect-form [aria-invalid="true"] {
+	border-color: var(--mbaio-danger);
+}
+
+.mbaio-example {
+	margin: 4px 0 0;
+}
+
+.mbaio-example figcaption {
+	margin-bottom: 6px;
+}
