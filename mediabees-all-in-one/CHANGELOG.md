@@ -14,6 +14,14 @@ Bei jeder neuen Version anpassen:
 4. `Stable tag:` in `readme.txt` + Eintrag in dieser Datei
 5. Veröffentlichen: auf GitHub (`MediaBees-Webdesign/MediaBees-All-In-One`) unter *Releases → Draft a new release* den Tag `vX.Y.Z` anlegen, den Eintrag aus dieser Datei als Text einfügen und die ZIP `mediabees-all-in-one-X.Y.Z.zip` (Ordner `mediabees-all-in-one/` darin) anhängen, dann *Publish release*. Ab dann bieten alle Websites das Update an.
 
+## [1.71.0] – 2026-12-07
+
+### Connector: Backup-Ziel vom Cockpit aus setzen
+- Neuer Endpunkt **`/backup-remote`** (GET/POST, Token wie alle Connector-Routen): Das Cockpit trägt in WPvivid einen SFTP-Speicher **„MediaBees Storage Box“** ein oder aktualisiert ihn, setzt ihn als Standard-Speicher und schickt die geplanten Sicherungen dorthin.
+- Beim Eintragen testet WPvivid die Verbindung und legt den Zielordner an; schlägt das fehl, bleibt alles wie vorher.
+- Erlaubt sind nur Server der Hetzner Storage Box (`*.your-storagebox.de`), damit ein gestohlener Token Backups nicht umleiten kann (Filter `mbaio_backup_remote_host_pattern`).
+- GET zeigt die SFTP-Speicher (ohne Passwörter) und ob der Zeitplan lokal oder an den Speicher sichert.
+
 ## [1.70.0] – 2026-12-04
 
 ### Update-Mails abschalten als Standard

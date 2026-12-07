@@ -36,7 +36,7 @@ final class Connector_Module extends Module {
 	/**
 	 * Connector-Version, die ans Cockpit gemeldet wird (Funktionsstand des Einzel-Plugins).
 	 */
-	public const VERSION = '1.9.1';
+	public const VERSION = '1.10.0';
 
 	/**
 	 * Cron: stündlicher Heartbeat (gleicher Name wie im Einzel-Plugin).

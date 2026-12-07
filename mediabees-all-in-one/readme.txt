@@ -4,7 +4,7 @@ Tags: seo, llms.txt, meta description, elementor
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.70.0
+Stable tag: 1.71.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -54,6 +54,9 @@ Neue ZIP genauso hochladen und „Aktuelle Version durch hochgeladene Version er
 * Lenis von darkroom.engineering – MIT-Lizenz (modules/smooth-scroll/assets/LICENSE-lenis.txt), https://github.com/darkroomengineering/lenis
 
 == Changelog ==
+
+= 1.71.0 =
+* Connector: neuer Endpunkt „backup-remote“ – das Cockpit richtet den SFTP-Speicher (Hetzner Storage Box) in WPvivid ein und schickt die geplanten Sicherungen dorthin.
 
 = 1.70.0 =
 * „Update-Mails abschalten“ ist jetzt standardmäßig an und wird beim Update einmalig auf allen Websites eingeschaltet.

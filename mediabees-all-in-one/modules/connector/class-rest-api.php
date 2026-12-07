@@ -202,6 +202,22 @@ final class Rest_Api {
 		);
 		register_rest_route(
 			$ns,
+			'/backup-remote',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( self::class, 'get_backup_remote' ),
+					'permission_callback' => $auth,
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( self::class, 'set_backup_remote' ),
+					'permission_callback' => $auth,
+				),
+			)
+		);
+		register_rest_route(
+			$ns,
 			'/mail-relay',
 			array(
 				array(
@@ -482,6 +498,223 @@ final class Rest_Api {
 				'success' => 'success' === ( $res['result'] ?? '' ),
 				'result'  => $res['result'] ?? null,
 				'error'   => $res['error'] ?? null,
+			)
+		);
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Backup-Ziel (SFTP-Speicher in WPvivid), seit 1.71.0
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Name, unter dem das Cockpit seinen Speicher in WPvivid anlegt.
+	 */
+	public const REMOTE_NAME = 'MediaBees Storage Box';
+
+	/**
+	 * Erlaubte Ziel-Server. Verhindert, dass ein gestohlener Token die Backups an einen
+	 * fremden Server umleiten kann. Per Filter erweiterbar.
+	 *
+	 * @param string $host Server.
+	 */
+	private static function remote_host_allowed( string $host ): bool {
+		$pattern = (string) apply_filters( 'mbaio_backup_remote_host_pattern', '/^[a-z0-9-]+\.your-storagebox\.de$/' );
+		return 1 === preg_match( $pattern, strtolower( $host ) );
+	}
+
+	/**
+	 * WPvivids Speicher-Verwaltung (wird bei plugins_loaded angelegt).
+	 *
+	 * @return object|null
+	 */
+	private static function remote_collection() {
+		global $wpvivid_plugin;
+		if ( is_object( $wpvivid_plugin ) && isset( $wpvivid_plugin->remote_collection ) && is_object( $wpvivid_plugin->remote_collection ) ) {
+			return $wpvivid_plugin->remote_collection;
+		}
+		if ( defined( 'WPVIVID_PLUGIN_DIR' ) && ! class_exists( 'WPvivid_Remote_collection' ) ) {
+			include_once WPVIVID_PLUGIN_DIR . '/includes/class-wpvivid-remote-collection.php';
+		}
+		return class_exists( 'WPvivid_Remote_collection' ) ? new \WPvivid_Remote_collection() : null;
+	}
+
+	/**
+	 * Alle SFTP-Speicher in WPvivid, ohne Passwörter.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function sftp_remotes(): array {
+		$all      = \WPvivid_Setting::get_all_remote_options();
+		$selected = (array) ( $all['remote_selected'] ?? array() );
+		$out      = array();
+		foreach ( (array) $all as $id => $remote ) {
+			if ( ! is_array( $remote ) || 'sftp' !== ( $remote['type'] ?? '' ) ) {
+				continue;
+			}
+			$out[] = array(
+				'id'       => (string) $id,
+				'name'     => (string) ( $remote['name'] ?? '' ),
+				'host'     => (string) ( $remote['host'] ?? '' ),
+				'port'     => (string) ( $remote['port'] ?? '' ),
+				'username' => (string) ( $remote['username'] ?? '' ),
+				'path'     => (string) ( $remote['path'] ?? '' ),
+				'default'  => in_array( (string) $id, array_map( 'strval', $selected ), true ),
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * Antwort mit Speichern und Zeitplan.
+	 *
+	 * @param array<string, mixed> $extra Zusätzliche Felder.
+	 */
+	private static function remote_response( array $extra = array() ): WP_REST_Response {
+		$sched = \WPvivid_Setting::get_option( 'wpvivid_schedule_setting' );
+		$sched = is_array( $sched ) ? $sched : array();
+		return new WP_REST_Response(
+			array_merge(
+				array(
+					'success'          => true,
+					'wpvivid'          => true,
+					'wpvivid_version'  => defined( 'WPVIVID_PLUGIN_VERSION' ) ? WPVIVID_PLUGIN_VERSION : null,
+					'wpvivid_pro'      => class_exists( 'WPvivid_backup_pro' ) || defined( 'WPVIVID_BACKUP_PRO_VERSION' ),
+					'remotes'          => self::sftp_remotes(),
+					'schedule_enabled' => ! empty( $sched['enable'] ),
+					'schedule_remote'  => ! empty( $sched['backup']['remote'] ),
+					'schedule_local'   => ! empty( $sched['backup']['local'] ),
+				),
+				$extra
+			),
+			200
+		);
+	}
+
+	/**
+	 * Backup-Ziel lesen.
+	 */
+	public static function get_backup_remote(): WP_REST_Response {
+		if ( ! self::wpvivid_ready() ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => false,
+					'error'   => 'WPvivid nicht aktiv.',
+				),
+				200
+			);
+		}
+		return self::remote_response();
+	}
+
+	/**
+	 * Backup-Ziel setzen: SFTP-Speicher „MediaBees Storage Box“ anlegen oder aktualisieren,
+	 * Verbindung testen (WPvivid legt dabei den Zielordner an), als Standard setzen und
+	 * geplante Sicherungen an den Speicher senden.
+	 *
+	 * Body: host, port, username, password, path (absolut, z. B. /home/domain.de).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function set_backup_remote( WP_REST_Request $request ): WP_REST_Response {
+		if ( ! self::wpvivid_ready() ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => false,
+					'error'   => 'WPvivid nicht installiert/aktiv.',
+				),
+				200
+			);
+		}
+		$body     = self::body( $request );
+		$host     = strtolower( self::text( $body['host'] ?? '' ) );
+		$port     = (int) ( $body['port'] ?? 23 );
+		$username = self::text( $body['username'] ?? '' );
+		$password = is_string( $body['password'] ?? null ) ? (string) $body['password'] : '';
+		$path     = self::text( $body['path'] ?? '' );
+
+		$error = null;
+		if ( ! self::remote_host_allowed( $host ) ) {
+			$error = 'Server nicht erlaubt.';
+		} elseif ( $port < 1 || $port > 65535 ) {
+			$error = 'Port ungültig.';
+		} elseif ( '' === $username || '' === $password ) {
+			$error = 'Benutzer oder Passwort fehlt.';
+		} elseif ( 1 !== preg_match( '#^/[A-Za-z0-9._/-]+$#', $path ) || str_contains( $path, '..' ) ) {
+			$error = 'Pfad ungültig.';
+		}
+		$collection = null === $error ? self::remote_collection() : null;
+		if ( null === $error && null === $collection ) {
+			$error = 'WPvivid-Speicherverwaltung nicht gefunden.';
+		}
+		if ( null !== $error ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => true,
+					'error'   => $error,
+				),
+				400
+			);
+		}
+
+		$option = array(
+			'type'     => 'sftp',
+			'name'     => self::REMOTE_NAME,
+			'host'     => $host,
+			'port'     => (string) $port,
+			'username' => $username,
+			'password' => $password,
+			'path'     => rtrim( $path, '/' ),
+			'default'  => 1,
+		);
+
+		// Vorhandenen Speicher des Cockpits wiederverwenden (gleicher Name).
+		$existing = null;
+		foreach ( self::sftp_remotes() as $remote ) {
+			if ( self::REMOTE_NAME === $remote['name'] ) {
+				$existing = $remote['id'];
+				break;
+			}
+		}
+
+		$res = null === $existing ? $collection->add_remote( $option ) : $collection->update_remote( $existing, $option );
+		$res = is_array( $res ) ? $res : array();
+		if ( 'success' !== ( $res['result'] ?? '' ) ) {
+			return self::remote_response(
+				array(
+					'success' => false,
+					'error'   => (string) ( $res['error'] ?? 'Verbindung oder Schreibtest fehlgeschlagen.' ),
+				)
+			);
+		}
+
+		// Als Standard setzen und geplante Sicherungen an den Speicher senden.
+		$id = $existing;
+		if ( null === $id ) {
+			foreach ( self::sftp_remotes() as $remote ) {
+				if ( self::REMOTE_NAME === $remote['name'] ) {
+					$id = $remote['id'];
+					break;
+				}
+			}
+		}
+		if ( null !== $id ) {
+			\WPvivid_Setting::update_user_history( 'remote_selected', array( $id ) );
+		}
+		$sched = \WPvivid_Setting::get_option( 'wpvivid_schedule_setting' );
+		if ( is_array( $sched ) && ! empty( $sched['enable'] ) ) {
+			$sched['backup']['local']  = 0;
+			$sched['backup']['remote'] = 1;
+			\WPvivid_Setting::update_option( 'wpvivid_schedule_setting', $sched );
+		}
+
+		return self::remote_response(
+			array(
+				'success'   => true,
+				'remote_id' => $id,
+				'created'   => null === $existing,
 			)
 		);
 	}
