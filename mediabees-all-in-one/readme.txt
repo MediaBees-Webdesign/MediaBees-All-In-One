@@ -4,7 +4,7 @@ Tags: seo, llms.txt, meta description, elementor
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.73.1
+Stable tag: 1.74.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -54,6 +54,9 @@ Neue ZIP genauso hochladen und „Aktuelle Version durch hochgeladene Version er
 * Lenis von darkroom.engineering – MIT-Lizenz (modules/smooth-scroll/assets/LICENSE-lenis.txt), https://github.com/darkroomengineering/lenis
 
 == Changelog ==
+
+= 1.74.0 =
+* Connector: Backup-Ziel mit automatischem Port-Test. Ist der SFTP-Port zur Storage Box beim Hoster gesperrt (z. B. IONOS), wird automatisch WebDAV (Port 443) eingerichtet, sofern WPvivid Pro aktiv ist; sonst kommt die Meldung „braucht WPvivid Pro“.
 
 = 1.73.1 =
 * SEO: Eigene Inhaltstypen lassen sich jetzt auch für die llms.txt auswählen.

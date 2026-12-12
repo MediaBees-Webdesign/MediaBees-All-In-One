@@ -14,6 +14,13 @@ Bei jeder neuen Version anpassen:
 4. `Stable tag:` in `readme.txt` + Eintrag in dieser Datei
 5. Veröffentlichen: auf GitHub (`MediaBees-Webdesign/MediaBees-All-In-One`) unter *Releases → Draft a new release* den Tag `vX.Y.Z` anlegen, den Eintrag aus dieser Datei als Text einfügen und die ZIP `mediabees-all-in-one-X.Y.Z.zip` (Ordner `mediabees-all-in-one/` darin) anhängen, dann *Publish release*. Ab dann bieten alle Websites das Update an.
 
+## [1.74.0] – 2026-12-12
+
+### Backup-Ziel: automatischer Port-Test und WebDAV-Ausweg
+- Der Endpunkt `/backup-remote` testet jetzt zuerst, ob der SFTP-Port zur Hetzner Storage Box (23) von dieser Website aus offen ist. Offen: wie bisher SFTP.
+- Gesperrt (z. B. bei IONOS): Mit **WPvivid Pro** wird automatisch ein WebDAV-Speicher „MediaBees Storage Box WebDAV“ (HTTPS, Port 443) angelegt. Ohne Pro kommt die Antwort `needs_pro` mit Klartext-Meldung.
+- Neues optionales Feld `type` (`auto` Standard, `sftp`, `webdav`); die Antwort nennt den gewählten `type` und `port_open`.
+
 ## [1.73.1] – 2026-12-08
 
 ### llms.txt: eigene Inhaltstypen

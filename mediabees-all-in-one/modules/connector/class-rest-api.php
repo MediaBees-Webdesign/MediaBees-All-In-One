@@ -576,6 +576,11 @@ final class Rest_Api {
 	public const REMOTE_NAME = 'MediaBees Storage Box';
 
 	/**
+	 * Name des WebDAV-Speichers (WPvivid Pro, Port 443), seit 1.74.0. Für Hoster, die den SFTP-Port 23 sperren.
+	 */
+	public const REMOTE_NAME_WEBDAV = 'MediaBees Storage Box WebDAV';
+
+	/**
 	 * Erlaubte Ziel-Server. Verhindert, dass ein gestohlener Token die Backups an einen
 	 * fremden Server umleiten kann. Per Filter erweiterbar.
 	 *
@@ -603,6 +608,48 @@ final class Rest_Api {
 	}
 
 	/**
+	 * WPvivid Pro lädt seine Speicher-Typen nur im Admin-Bereich. Bei einem REST-Aufruf fehlt WebDAV deshalb,
+	 * hier wird die Klasse nachgeladen und angemeldet.
+	 */
+	private static function load_pro_webdav(): bool {
+		if ( class_exists( 'WPvivid_WebDav_addon' ) && defined( 'WPVIVID_INIT_STORAGE_TAB_WEBDAV' ) ) {
+			return true;
+		}
+		if ( ! defined( 'WPVIVID_BACKUP_PRO_PLUGIN_DIR' ) ) {
+			return false;
+		}
+		$dir = WPVIVID_BACKUP_PRO_PLUGIN_DIR;
+		if ( ! class_exists( 'WPvivid_Remote_addon' ) && is_readable( $dir . 'includes/class-wpvivid-remote-addon.php' ) ) {
+			include_once $dir . 'includes/class-wpvivid-remote-addon.php';
+		}
+		if ( ! class_exists( 'WPvivid_WebDav_addon' ) && is_readable( $dir . 'addons2/backup_pro/class-wpvivid-webdav-addon.php' ) ) {
+			include_once $dir . 'addons2/backup_pro/class-wpvivid-webdav-addon.php';
+		}
+		if ( ! class_exists( 'WPvivid_WebDav_addon' ) ) {
+			return false;
+		}
+		new \WPvivid_WebDav_addon(); // meldet den Typ „webdav“ per Filter an.
+		return true;
+	}
+
+	/**
+	 * Prüft, ob ein TCP-Port des Ziel-Servers von dieser Website aus erreichbar ist.
+	 *
+	 * @param string $host    Server.
+	 * @param int    $port    Port.
+	 * @param int    $timeout Sekunden.
+	 */
+	private static function port_open( string $host, int $port, int $timeout = 6 ): bool {
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$fp = @fsockopen( $host, $port, $errno, $errstr, $timeout );
+		if ( ! is_resource( $fp ) ) {
+			return false;
+		}
+		fclose( $fp ); // phpcs:ignore WordPress.WP_SystemFunctions.NotUsingWPFilesystem
+		return true;
+	}
+
+	/**
 	 * Alle SFTP-Speicher in WPvivid, ohne Passwörter.
 	 *
 	 * @return array<int, array<string, mixed>>
@@ -612,11 +659,12 @@ final class Rest_Api {
 		$selected = (array) ( $all['remote_selected'] ?? array() );
 		$out      = array();
 		foreach ( (array) $all as $id => $remote ) {
-			if ( ! is_array( $remote ) || 'sftp' !== ( $remote['type'] ?? '' ) ) {
+			if ( ! is_array( $remote ) || ! in_array( $remote['type'] ?? '', array( 'sftp', 'webdav' ), true ) ) {
 				continue;
 			}
 			$out[] = array(
 				'id'       => (string) $id,
+				'type'     => (string) $remote['type'],
 				'name'     => (string) ( $remote['name'] ?? '' ),
 				'host'     => (string) ( $remote['host'] ?? '' ),
 				'port'     => (string) ( $remote['port'] ?? '' ),
@@ -734,13 +782,17 @@ final class Rest_Api {
 		}
 		$body     = self::body( $request );
 		$host     = strtolower( self::text( $body['host'] ?? '' ) );
-		$port     = (int) ( $body['port'] ?? 23 );
+		$port     = (int) ( $body['port'] ?? ( 'webdav' === ( $body['type'] ?? '' ) ? 443 : 23 ) );
 		$username = self::text( $body['username'] ?? '' );
 		$password = is_string( $body['password'] ?? null ) ? (string) $body['password'] : '';
 		$path     = self::text( $body['path'] ?? '' );
+		$type     = in_array( $body['type'] ?? 'auto', array( 'sftp', 'webdav' ), true ) ? (string) $body['type'] : 'auto';
+		$probe    = null;
 
 		$error = null;
-		if ( ! self::remote_host_allowed( $host ) ) {
+		if ( 'webdav' === $type && ! ( class_exists( 'WPvivid_backup_pro' ) || defined( 'WPVIVID_BACKUP_PRO_VERSION' ) ) ) {
+			$error = 'WebDAV braucht WPvivid Pro.';
+		} elseif ( ! self::remote_host_allowed( $host ) ) {
 			$error = 'Server nicht erlaubt.';
 		} elseif ( $port < 1 || $port > 65535 ) {
 			$error = 'Port ungültig.';
@@ -749,7 +801,36 @@ final class Rest_Api {
 		} elseif ( 1 !== preg_match( '#^/[A-Za-z0-9._/-]+$#', $path ) || str_contains( $path, '..' ) ) {
 			$error = 'Pfad ungültig.';
 		}
-		$collection = null === $error ? self::remote_collection() : null;
+		$pro = class_exists( 'WPvivid_backup_pro' ) || defined( 'WPVIVID_BACKUP_PRO_VERSION' );
+		if ( null === $error && 'auto' === $type ) {
+			// Port-Test: Sperrt der Hoster den SFTP-Port (z. B. 23), geht es nur per WebDAV (HTTPS, Port 443).
+			$probe = self::port_open( $host, $port );
+			$type  = $probe ? 'sftp' : 'webdav';
+			if ( ! $probe && ! $pro ) {
+				return new WP_REST_Response(
+					array(
+						'success'   => false,
+						'wpvivid'   => true,
+						'needs_pro' => true,
+						'port_open' => false,
+						'error'     => sprintf( 'Port %d ist bei diesem Hoster gesperrt. Für den Weg über WebDAV (Port 443) wird WPvivid Pro gebraucht.', $port ),
+					),
+					200
+				);
+			}
+			if ( 'webdav' === $type ) {
+				$port = 443;
+			}
+		}
+		if ( null === $error && 'webdav' === $type && 1 === preg_match( '/^u\d+-sub\d+$/', strtolower( $username ) ) ) {
+			// WebDAV-Unterzugänge haben einen eigenen Host: <Benutzer>.your-storagebox.de.
+			$host = strtolower( $username ) . '.your-storagebox.de';
+		}
+		if ( null === $error && 'webdav' === $type && ! self::load_pro_webdav() ) {
+			$error = 'WPvivid-Pro-WebDAV nicht gefunden.';
+		}
+		// WebDAV: frische Speicherverwaltung, damit sie den eben geladenen WebDAV-Typ kennt.
+		$collection = null === $error ? ( 'webdav' === $type && class_exists( 'WPvivid_Remote_collection' ) ? new \WPvivid_Remote_collection() : self::remote_collection() ) : null;
 		if ( null === $error && null === $collection ) {
 			$error = 'WPvivid-Speicherverwaltung nicht gefunden.';
 		}
@@ -764,21 +845,47 @@ final class Rest_Api {
 			);
 		}
 
-		$option = array(
-			'type'     => 'sftp',
-			'name'     => self::REMOTE_NAME,
-			'host'     => $host,
-			'port'     => (string) $port,
-			'username' => $username,
-			'password' => $password,
-			'path'     => rtrim( $path, '/' ),
-			'default'  => 1,
-		);
+		$name = 'webdav' === $type ? self::REMOTE_NAME_WEBDAV : self::REMOTE_NAME;
+		if ( 'webdav' === $type ) {
+			// WebDAV (WPvivid Pro): Elternordner + Unterordner, HTTPS an.
+			// WebDAV startet im Home des Unterzugangs: Ordner wpvivid/<Domain> statt /home/<Domain>.
+			$parts  = array( 'wpvivid', basename( $path ) );
+			$option = array(
+				'type'       => 'webdav',
+				'name'       => $name,
+				'host'       => $host,
+				'port'       => (string) $port,
+				'username'   => $username,
+				'password'   => $password,
+				'root_path'  => $parts[0],
+				'path'       => $parts[1] ?? '',
+				'ssl'        => 1,
+				// Keine eigene Aufbewahrungsregel am Speicher (use_remote_retention 0). WPvivid Pro verlangt die Felder trotzdem gefüllt.
+				'use_remote_retention'      => 0,
+				'backup_retain'             => 3,
+				'backup_db_retain'          => 3,
+				'backup_incremental_retain' => 3,
+				'backup_rollback_retain'    => 3,
+				'chunk_size' => 3,
+				'default'    => 1,
+			);
+		} else {
+			$option = array(
+				'type'     => 'sftp',
+				'name'     => $name,
+				'host'     => $host,
+				'port'     => (string) $port,
+				'username' => $username,
+				'password' => $password,
+				'path'     => rtrim( $path, '/' ),
+				'default'  => 1,
+			);
+		}
 
 		// Vorhandenen Speicher des Cockpits wiederverwenden (gleicher Name).
 		$existing = null;
 		foreach ( self::sftp_remotes() as $remote ) {
-			if ( self::REMOTE_NAME === $remote['name'] ) {
+			if ( $name === $remote['name'] ) {
 				$existing = $remote['id'];
 				break;
 			}
@@ -799,7 +906,7 @@ final class Rest_Api {
 		$id = $existing;
 		if ( null === $id ) {
 			foreach ( self::sftp_remotes() as $remote ) {
-				if ( self::REMOTE_NAME === $remote['name'] ) {
+				if ( $name === $remote['name'] ) {
 					$id = $remote['id'];
 					break;
 				}
@@ -820,6 +927,8 @@ final class Rest_Api {
 				'success'   => true,
 				'remote_id' => $id,
 				'created'   => null === $existing,
+				'type'      => $type,
+				'port_open' => $probe,
 			)
 		);
 	}
