@@ -1,0 +1,1173 @@
+<?php
+/**
+ * REST-Endpunkte, über die das Cockpit Daten live abruft und SEO-Angaben bearbeitet.
+ *
+ * Namespace, Routen, Authentifizierung (Header X-MBC-Token) und Antworten entsprechen dem
+ * Einzel-Plugin „MediaBees Connector“, damit das Cockpit unverändert weiterarbeitet.
+ *
+ * @package MediaBees\AIO
+ */
+
+namespace MediaBees\AIO\Modules\Connector;
+
+use MediaBees\AIO\Modules\Smtp\Smtp_Module;
+use MediaBees\AIO\Plugin;
+use WP_Post;
+use WP_Query;
+use WP_REST_Request;
+use WP_REST_Response;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * REST-API.
+ */
+final class Rest_Api {
+
+	/**
+	 * Namespace (unverändert).
+	 */
+	public const NAMESPACE = 'mediabees-connector/v1';
+
+	/**
+	 * Hooks registrieren.
+	 */
+	public function register(): void {
+		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		// Viele Websites sperren die REST-API für nicht angemeldete Besucher. Für den eigenen
+		// Namespace wird die Sperre aufgehoben – aber nur mit gültigem Token.
+		add_filter( 'rest_authentication_errors', array( self::class, 'allow_own_namespace' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * Hebt eine REST-Sperre für den eigenen Namespace auf, wenn ein gültiger X-MBC-Token anliegt.
+	 *
+	 * @param mixed $result Bisheriges Ergebnis.
+	 * @return mixed
+	 */
+	public static function allow_own_namespace( $result ) {
+		if ( ! is_wp_error( $result ) && false !== $result ) {
+			return $result;
+		}
+		if ( ! self::is_own_route( self::current_route() ) ) {
+			return $result;
+		}
+		$token = isset( $_SERVER['HTTP_X_MBC_TOKEN'] ) ? trim( (string) wp_unslash( $_SERVER['HTTP_X_MBC_TOKEN'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nur Vergleich per hash_equals.
+		return self::token_valid( $token ) ? true : $result;
+	}
+
+	/**
+	 * Route der aktuellen REST-Anfrage (z. B. „/mediabees-connector/v1/status“).
+	 */
+	private static function current_route(): string {
+		if ( isset( $GLOBALS['wp'] ) && is_object( $GLOBALS['wp'] ) && ! empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) {
+			return '/' . ltrim( (string) $GLOBALS['wp']->query_vars['rest_route'], '/' );
+		}
+		if ( isset( $_GET['rest_route'] ) && is_string( $_GET['rest_route'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nur Vergleich.
+			return '/' . ltrim( sanitize_text_field( wp_unslash( $_GET['rest_route'] ) ), '/' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nur Vergleich.
+		}
+		$path   = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( (string) wp_unslash( $_SERVER['REQUEST_URI'] ), PHP_URL_PATH ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nur Vergleich.
+		$prefix = '/' . trim( rest_get_url_prefix(), '/' ) . '/';
+		$pos    = strpos( $path, $prefix );
+		return false !== $pos ? '/' . substr( $path, $pos + strlen( $prefix ) ) : '';
+	}
+
+	/**
+	 * Gehört die Route zum eigenen Namespace (nicht nur „enthält den Text“)?
+	 *
+	 * @param string $route Route.
+	 */
+	private static function is_own_route( string $route ): bool {
+		return 1 === preg_match( '#^/' . preg_quote( self::NAMESPACE, '#' ) . '(/|$)#', $route );
+	}
+
+	/**
+	 * Token prüfen (zeitkonstanter Vergleich).
+	 *
+	 * @param string $token Übermittelter Token.
+	 */
+	private static function token_valid( string $token ): bool {
+		$stored = (string) Settings::get( 'api_token', '' );
+		return '' !== $token && '' !== $stored && hash_equals( $stored, $token );
+	}
+
+	/**
+	 * Berechtigung: nur über den Header X-MBC-Token. Seit 1.62.1 nicht mehr über den
+	 * Parameter „token“ in der Adresse – dort landete der Schlüssel ggf. in Server-Logs.
+	 * Das Cockpit schickt ihn ohnehin nur im Header.
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function authenticate( WP_REST_Request $request ) {
+		$blocked = self::throttled();
+		if ( $blocked ) {
+			return new \WP_Error( 'mbaio_rate_limited', 'Zu viele fehlgeschlagene Anfragen. Bitte später erneut versuchen.', array( 'status' => 429 ) );
+		}
+		$token = $request->get_header( 'x-mbc-token' );
+		$valid = self::token_valid( trim( (string) $token ) );
+		if ( ! $valid ) {
+			self::count_failure();
+		}
+		return $valid;
+	}
+
+	/**
+	 * Bremse: nach so vielen falschen Tokens …
+	 */
+	public const FAIL_LIMIT = 20;
+
+	/**
+	 * … in diesem Zeitraum (Sekunden) wird die IP für diesen Zeitraum gesperrt.
+	 */
+	public const FAIL_WINDOW = 15 * MINUTE_IN_SECONDS;
+
+	/**
+	 * Transient-Schlüssel der Fehlversuche einer IP.
+	 */
+	private static function fail_key(): string {
+		return 'mbaio_con_fail_' . md5( \MediaBees\AIO\Client_Ip::get() );
+	}
+
+	/**
+	 * Ist die anfragende IP gerade gesperrt?
+	 */
+	private static function throttled(): bool {
+		$fails = get_transient( self::fail_key() );
+		return is_array( $fails ) && (int) ( $fails['count'] ?? 0 ) >= self::FAIL_LIMIT;
+	}
+
+	/**
+	 * Falschen Token zählen (Zeitraum läuft ab dem ersten Fehlversuch).
+	 */
+	private static function count_failure(): void {
+		$key   = self::fail_key();
+		$fails = get_transient( $key );
+		$fails = is_array( $fails ) ? $fails : array(
+			'count' => 0,
+			'since' => time(),
+		);
+		++$fails['count'];
+		$left = max( 60, self::FAIL_WINDOW - ( time() - (int) $fails['since'] ) );
+		if ( (int) $fails['count'] >= self::FAIL_LIMIT ) {
+			$left = self::FAIL_WINDOW; // Sperre gilt ab jetzt für den ganzen Zeitraum.
+			if ( (int) $fails['count'] === self::FAIL_LIMIT ) {
+				Logger::log( 'Connector: zu viele falsche Tokens von ' . \MediaBees\AIO\Client_Ip::get() . ' – für 15 Minuten gesperrt', 'warning' );
+			}
+		}
+		set_transient( $key, $fails, $left );
+	}
+
+	/**
+	 * Routen registrieren.
+	 */
+	public function register_routes(): void {
+		$auth = array( self::class, 'authenticate' );
+		$ns   = self::NAMESPACE;
+
+		register_rest_route(
+			$ns,
+			'/status',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( self::class, 'get_status' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/ping',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( self::class, 'ping' ),
+				'permission_callback' => '__return_true',
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/update-media',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( self::class, 'update_media' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/update-seo',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( self::class, 'update_seo' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/media',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( self::class, 'get_media' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/pages',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( self::class, 'get_pages' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/verify-file',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( self::class, 'verify_file' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/flush-sitemap',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( self::class, 'flush_sitemap' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/backup-policy',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( self::class, 'get_backup_policy' ),
+					'permission_callback' => $auth,
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( self::class, 'set_backup_policy' ),
+					'permission_callback' => $auth,
+				),
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/login-link',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( Sso::class, 'create_link' ),
+				'permission_callback' => $auth,
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/backup-remote',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( self::class, 'get_backup_remote' ),
+					'permission_callback' => $auth,
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( self::class, 'set_backup_remote' ),
+					'permission_callback' => $auth,
+				),
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/mail-relay',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( self::class, 'get_mail_relay' ),
+					'permission_callback' => $auth,
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( self::class, 'set_mail_relay' ),
+					'permission_callback' => $auth,
+				),
+			)
+		);
+	}
+
+	/**
+	 * JSON-Body der Anfrage.
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 * @return array<string, mixed>
+	 */
+	private static function body( WP_REST_Request $request ): array {
+		$body = json_decode( (string) $request->get_body(), true );
+		return is_array( $body ) ? $body : array();
+	}
+
+	/**
+	 * Wert aus Body oder Parameter.
+	 *
+	 * @param array<string, mixed> $body    Body.
+	 * @param WP_REST_Request      $request Anfrage.
+	 * @param string               $key     Schlüssel.
+	 * @return mixed
+	 */
+	private static function input( array $body, WP_REST_Request $request, string $key ) {
+		return $body[ $key ] ?? $request->get_param( $key );
+	}
+
+	/**
+	 * Text-Eingabe.
+	 *
+	 * @param mixed $value Wert.
+	 */
+	private static function text( $value ): string {
+		return is_scalar( $value ) ? sanitize_text_field( (string) $value ) : '';
+	}
+
+	/**
+	 * Erreichbarkeit prüfen.
+	 */
+	public static function ping(): WP_REST_Response {
+		return new WP_REST_Response(
+			array(
+				'ok'      => true,
+				'version' => Connector_Module::VERSION,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Alle aktuellen Daten – live. Werden zusätzlich ans Cockpit gesendet.
+	 */
+	public static function get_status(): WP_REST_Response {
+		$data = array(
+			'site_url'       => get_site_url(),
+			'plugin_version' => Connector_Module::VERSION,
+			'aio_version'    => MBAIO_VERSION,
+			'collected_at'   => current_time( 'c' ),
+			'health'         => Health::collect(),
+			'updates'        => Updates::collect(),
+			'seo'            => Seo_Info::collect(),
+			'backups'        => Backups::collect(),
+			'security'       => Security_Info::collect(),
+			'site_state'     => self::site_state(),
+			'login_link'     => Sso::availability(),
+		);
+
+		if ( Settings::is_connected() ) {
+			Api_Client::send_reports();
+		}
+		return new WP_REST_Response( $data, 200 );
+	}
+
+	/**
+	 * Zustand der Website wie im Dashboard „Zustand der Website“ (seit 1.63.0).
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private static function site_state(): ?array {
+		try {
+			return \MediaBees\AIO\Overview::report();
+		} catch ( \Throwable $e ) {
+			return null;
+		}
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Mail-Relay: im All-In-One-Plugin nicht enthalten (Versand über das Modul „SMTP“).
+	 * Die Route bleibt, damit das Cockpit den Status weiter abfragen kann.
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Aktives SMTP-/Mailer-Plugin erkennen (auch unser Modul „SMTP“).
+	 */
+	private static function detect_smtp_plugin(): ?string {
+		$registry = Plugin::instance()->registry();
+		if ( $registry->is_enabled( 'smtp' ) && class_exists( Smtp_Module::class ) && '' !== (string) ( Smtp_Module::server()['host'] ?? '' ) ) {
+			return 'MB All-In-One SMTP';
+		}
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$active = (array) get_option( 'active_plugins', array() );
+		$all    = get_plugins();
+		$keys   = array( 'smtp', 'sendinblue', 'brevo', 'sendgrid', 'mailgun', 'amazon-ses', 'wp-ses', 'mailpoet', 'mailjet', 'sparkpost', 'site-mailer', 'post-smtp', 'elastic-email' );
+		foreach ( $active as $slug ) {
+			if ( ! is_string( $slug ) || 0 === strpos( $slug, plugin_basename( MBAIO_FILE ) ) ) {
+				continue;
+			}
+			$name = (string) ( $all[ $slug ]['Name'] ?? '' );
+			$hay  = strtolower( $slug . ' ' . $name );
+			foreach ( $keys as $k ) {
+				if ( false !== strpos( $hay, $k ) ) {
+					return '' !== $name ? $name : $slug;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Mail-Relay-Status: immer aus.
+	 */
+	public static function get_mail_relay(): WP_REST_Response {
+		return new WP_REST_Response(
+			array(
+				'success'     => true,
+				'enabled'     => false,
+				'available'   => false,
+				'from'        => (string) get_option( 'admin_email' ),
+				'smtp_plugin' => self::detect_smtp_plugin(),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Mail-Relay schalten: nicht möglich.
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function set_mail_relay( WP_REST_Request $request ): WP_REST_Response {
+		$raw     = self::input( self::body( $request ), $request, 'enabled' );
+		$enabled = filter_var( $raw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE );
+		if ( null === $enabled ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'error'   => 'Parameter "enabled" (true/false) fehlt.',
+				),
+				400
+			);
+		}
+		return new WP_REST_Response(
+			array(
+				'success'     => ! $enabled,
+				'enabled'     => false,
+				'available'   => false,
+				'smtp_plugin' => self::detect_smtp_plugin(),
+				'error'       => $enabled ? 'Mail-Relay ist im MediaBees All-In-One Connector nicht enthalten. E-Mails laufen über das Modul „SMTP“.' : null,
+			),
+			200
+		);
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Backup-Policy (WPvivid)
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * WPvivid geladen und steuerbar?
+	 */
+	private static function wpvivid_ready(): bool {
+		return class_exists( 'WPvivid_Setting' ) && class_exists( 'WPvivid_Schedule' );
+	}
+
+	/**
+	 * Antwort mit dem aktuellen Zeitplan.
+	 *
+	 * @param array<string, mixed> $extra Zusätzliche Felder.
+	 */
+	private static function policy_response( array $extra = array() ): WP_REST_Response {
+		$sched = \WPvivid_Schedule::get_schedule();
+		$sched = is_array( $sched ) ? $sched : array();
+		return new WP_REST_Response(
+			array_merge(
+				array(
+					'success'          => true,
+					'wpvivid'          => true,
+					'max_backups'      => (int) \WPvivid_Setting::get_max_backup_count(),
+					'schedule_enabled' => ! empty( $sched['enable'] ),
+					'recurrence'       => $sched['recurrence'] ?? null,
+					'next_start'       => ! empty( $sched['next_start'] ) ? gmdate( 'c', (int) $sched['next_start'] ) : null,
+				),
+				$extra
+			),
+			200
+		);
+	}
+
+	/**
+	 * Backup-Policy lesen.
+	 */
+	public static function get_backup_policy(): WP_REST_Response {
+		if ( ! self::wpvivid_ready() ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => false,
+					'error'   => 'WPvivid nicht aktiv.',
+				),
+				200
+			);
+		}
+		return self::policy_response();
+	}
+
+	/**
+	 * Backup-Policy setzen: Aufbewahrung und Zeitplan (über WPvivids eigene Methoden).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function set_backup_policy( WP_REST_Request $request ): WP_REST_Response {
+		if ( ! self::wpvivid_ready() ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => false,
+					'error'   => 'WPvivid nicht installiert/aktiv.',
+				),
+				200
+			);
+		}
+		$body = self::body( $request );
+
+		$max = self::input( $body, $request, 'max_backups' );
+		$max = is_numeric( $max ) ? (int) $max : 7;
+		$max = min( 100, max( 1, $max ) );
+
+		$freq = self::text( $body['frequency'] ?? 'wpvivid_weekly' );
+		if ( ! in_array( $freq, array( 'wpvivid_12hours', 'wpvivid_daily', 'wpvivid_weekly', 'wpvivid_fortnightly', 'wpvivid_monthly' ), true ) ) {
+			$freq = 'wpvivid_weekly';
+		}
+		$backup_type = self::text( $body['backup_type'] ?? 'files+db' );
+		if ( ! in_array( $backup_type, array( 'files+db', 'files', 'db' ), true ) ) {
+			$backup_type = 'files+db';
+		}
+		$save = self::text( $body['save'] ?? 'local' );
+		if ( ! in_array( $save, array( 'local', 'remote' ), true ) ) {
+			$save = 'local';
+		}
+
+		\WPvivid_Setting::set_max_backup_count( $max );
+		$res = \WPvivid_Schedule::set_schedule_ex(
+			array(
+				'enable'            => 1,
+				'recurrence'        => $freq,
+				'backup_type'       => $backup_type,
+				'save_local_remote' => $save,
+				'lock'              => 0,
+			)
+		);
+		$res = is_array( $res ) ? $res : array();
+
+		return self::policy_response(
+			array(
+				'success' => 'success' === ( $res['result'] ?? '' ),
+				'result'  => $res['result'] ?? null,
+				'error'   => $res['error'] ?? null,
+			)
+		);
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Backup-Ziel (SFTP-Speicher in WPvivid), seit 1.71.0
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Name, unter dem das Cockpit seinen Speicher in WPvivid anlegt.
+	 */
+	public const REMOTE_NAME = 'MediaBees Storage Box';
+
+	/**
+	 * Erlaubte Ziel-Server. Verhindert, dass ein gestohlener Token die Backups an einen
+	 * fremden Server umleiten kann. Per Filter erweiterbar.
+	 *
+	 * @param string $host Server.
+	 */
+	private static function remote_host_allowed( string $host ): bool {
+		$pattern = (string) apply_filters( 'mbaio_backup_remote_host_pattern', '/^[a-z0-9-]+\.your-storagebox\.de$/' );
+		return 1 === preg_match( $pattern, strtolower( $host ) );
+	}
+
+	/**
+	 * WPvivids Speicher-Verwaltung (wird bei plugins_loaded angelegt).
+	 *
+	 * @return object|null
+	 */
+	private static function remote_collection() {
+		global $wpvivid_plugin;
+		if ( is_object( $wpvivid_plugin ) && isset( $wpvivid_plugin->remote_collection ) && is_object( $wpvivid_plugin->remote_collection ) ) {
+			return $wpvivid_plugin->remote_collection;
+		}
+		if ( defined( 'WPVIVID_PLUGIN_DIR' ) && ! class_exists( 'WPvivid_Remote_collection' ) ) {
+			include_once WPVIVID_PLUGIN_DIR . '/includes/class-wpvivid-remote-collection.php';
+		}
+		return class_exists( 'WPvivid_Remote_collection' ) ? new \WPvivid_Remote_collection() : null;
+	}
+
+	/**
+	 * Alle SFTP-Speicher in WPvivid, ohne Passwörter.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function sftp_remotes(): array {
+		$all      = \WPvivid_Setting::get_all_remote_options();
+		$selected = (array) ( $all['remote_selected'] ?? array() );
+		$out      = array();
+		foreach ( (array) $all as $id => $remote ) {
+			if ( ! is_array( $remote ) || 'sftp' !== ( $remote['type'] ?? '' ) ) {
+				continue;
+			}
+			$out[] = array(
+				'id'       => (string) $id,
+				'name'     => (string) ( $remote['name'] ?? '' ),
+				'host'     => (string) ( $remote['host'] ?? '' ),
+				'port'     => (string) ( $remote['port'] ?? '' ),
+				'username' => (string) ( $remote['username'] ?? '' ),
+				'path'     => (string) ( $remote['path'] ?? '' ),
+				'default'  => in_array( (string) $id, array_map( 'strval', $selected ), true ),
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * Antwort mit Speichern und Zeitplan.
+	 *
+	 * @param array<string, mixed> $extra Zusätzliche Felder.
+	 */
+	private static function remote_response( array $extra = array() ): WP_REST_Response {
+		$sched = \WPvivid_Setting::get_option( 'wpvivid_schedule_setting' );
+		$sched = is_array( $sched ) ? $sched : array();
+		return new WP_REST_Response(
+			array_merge(
+				array(
+					'success'          => true,
+					'wpvivid'          => true,
+					'wpvivid_version'  => defined( 'WPVIVID_PLUGIN_VERSION' ) ? WPVIVID_PLUGIN_VERSION : null,
+					'wpvivid_pro'      => class_exists( 'WPvivid_backup_pro' ) || defined( 'WPVIVID_BACKUP_PRO_VERSION' ),
+					'remotes'          => self::sftp_remotes(),
+					'schedule_enabled' => ! empty( $sched['enable'] ),
+					'schedule_remote'  => ! empty( $sched['backup']['remote'] ),
+					'schedule_local'   => ! empty( $sched['backup']['local'] ),
+				),
+				$extra
+			),
+			200
+		);
+	}
+
+	/**
+	 * Backup-Ziel lesen.
+	 */
+	public static function get_backup_remote(): WP_REST_Response {
+		return self::guard_wpvivid( static fn(): WP_REST_Response => self::read_backup_remote() );
+	}
+
+	/**
+	 * Backup-Ziel lesen (ohne Absicherung, siehe get_backup_remote()).
+	 */
+	private static function read_backup_remote(): WP_REST_Response {
+		if ( ! self::wpvivid_ready() ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => false,
+					'error'   => 'WPvivid nicht aktiv.',
+				),
+				200
+			);
+		}
+		return self::remote_response();
+	}
+
+	/**
+	 * Backup-Ziel setzen: SFTP-Speicher „MediaBees Storage Box“ anlegen oder aktualisieren,
+	 * Verbindung testen (WPvivid legt dabei den Zielordner an), als Standard setzen und
+	 * geplante Sicherungen an den Speicher senden.
+	 *
+	 * Body: host, port, username, password, path (absolut, z. B. /home/domain.de).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function set_backup_remote( WP_REST_Request $request ): WP_REST_Response {
+		return self::guard_wpvivid( static fn(): WP_REST_Response => self::write_backup_remote( $request ) );
+	}
+
+	/**
+	 * WPvivid-Aufrufe absichern: Wirft WPvivid (z. B. bei SFTP-Problemen) eine Ausnahme, kommt eine
+	 * Fehlerantwort zurück statt eines Absturzes. Sonst stünde der Connector-Pfad im Stack-Trace und
+	 * der Absturzschutz (Module_Guard) würde das Modul Connector abschalten – die Website wäre dann
+	 * vom Cockpit getrennt.
+	 *
+	 * @param callable(): WP_REST_Response $callback Eigentliche Arbeit.
+	 */
+	private static function guard_wpvivid( callable $callback ): WP_REST_Response {
+		try {
+			return $callback();
+		} catch ( \Throwable $e ) {
+			$message = wp_strip_all_tags( $e->getMessage() );
+			$message = function_exists( 'mb_substr' ) ? mb_substr( $message, 0, 300 ) : substr( $message, 0, 300 );
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => self::wpvivid_ready(),
+					'error'   => 'WPvivid-Fehler: ' . ( '' !== $message ? $message : get_class( $e ) ),
+				),
+				200
+			);
+		}
+	}
+
+	/**
+	 * Backup-Ziel setzen (ohne Absicherung, siehe set_backup_remote()).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	private static function write_backup_remote( WP_REST_Request $request ): WP_REST_Response {
+		if ( ! self::wpvivid_ready() ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => false,
+					'error'   => 'WPvivid nicht installiert/aktiv.',
+				),
+				200
+			);
+		}
+		$body     = self::body( $request );
+		$host     = strtolower( self::text( $body['host'] ?? '' ) );
+		$port     = (int) ( $body['port'] ?? 23 );
+		$username = self::text( $body['username'] ?? '' );
+		$password = is_string( $body['password'] ?? null ) ? (string) $body['password'] : '';
+		$path     = self::text( $body['path'] ?? '' );
+
+		$error = null;
+		if ( ! self::remote_host_allowed( $host ) ) {
+			$error = 'Server nicht erlaubt.';
+		} elseif ( $port < 1 || $port > 65535 ) {
+			$error = 'Port ungültig.';
+		} elseif ( '' === $username || '' === $password ) {
+			$error = 'Benutzer oder Passwort fehlt.';
+		} elseif ( 1 !== preg_match( '#^/[A-Za-z0-9._/-]+$#', $path ) || str_contains( $path, '..' ) ) {
+			$error = 'Pfad ungültig.';
+		}
+		$collection = null === $error ? self::remote_collection() : null;
+		if ( null === $error && null === $collection ) {
+			$error = 'WPvivid-Speicherverwaltung nicht gefunden.';
+		}
+		if ( null !== $error ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => true,
+					'error'   => $error,
+				),
+				400
+			);
+		}
+
+		$option = array(
+			'type'     => 'sftp',
+			'name'     => self::REMOTE_NAME,
+			'host'     => $host,
+			'port'     => (string) $port,
+			'username' => $username,
+			'password' => $password,
+			'path'     => rtrim( $path, '/' ),
+			'default'  => 1,
+		);
+
+		// Vorhandenen Speicher des Cockpits wiederverwenden (gleicher Name).
+		$existing = null;
+		foreach ( self::sftp_remotes() as $remote ) {
+			if ( self::REMOTE_NAME === $remote['name'] ) {
+				$existing = $remote['id'];
+				break;
+			}
+		}
+
+		$res = null === $existing ? $collection->add_remote( $option ) : $collection->update_remote( $existing, $option );
+		$res = is_array( $res ) ? $res : array();
+		if ( 'success' !== ( $res['result'] ?? '' ) ) {
+			return self::remote_response(
+				array(
+					'success' => false,
+					'error'   => (string) ( $res['error'] ?? 'Verbindung oder Schreibtest fehlgeschlagen.' ),
+				)
+			);
+		}
+
+		// Als Standard setzen und geplante Sicherungen an den Speicher senden.
+		$id = $existing;
+		if ( null === $id ) {
+			foreach ( self::sftp_remotes() as $remote ) {
+				if ( self::REMOTE_NAME === $remote['name'] ) {
+					$id = $remote['id'];
+					break;
+				}
+			}
+		}
+		if ( null !== $id ) {
+			\WPvivid_Setting::update_user_history( 'remote_selected', array( $id ) );
+		}
+		$sched = \WPvivid_Setting::get_option( 'wpvivid_schedule_setting' );
+		if ( is_array( $sched ) && ! empty( $sched['enable'] ) ) {
+			$sched['backup']['local']  = 0;
+			$sched['backup']['remote'] = 1;
+			\WPvivid_Setting::update_option( 'wpvivid_schedule_setting', $sched );
+		}
+
+		return self::remote_response(
+			array(
+				'success'   => true,
+				'remote_id' => $id,
+				'created'   => null === $existing,
+			)
+		);
+	}
+
+	/* ---------------------------------------------------------------------
+	 * SEO-Tools
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Medien-Liste (Bilder, 50 pro Seite).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function get_media( WP_REST_Request $request ): WP_REST_Response {
+		$page  = max( 1, (int) $request->get_param( 'page' ) );
+		$query = new WP_Query(
+			array(
+				'post_type'      => 'attachment',
+				'post_mime_type' => 'image',
+				'post_status'    => 'inherit',
+				'posts_per_page' => 50,
+				'paged'          => $page,
+				'orderby'        => 'date',
+				'order'          => 'DESC',
+			)
+		);
+
+		$items = array();
+		foreach ( $query->posts as $post ) {
+			if ( ! $post instanceof WP_Post ) {
+				continue;
+			}
+			$alt     = (string) get_post_meta( $post->ID, '_wp_attachment_image_alt', true );
+			$file    = get_attached_file( $post->ID );
+			$items[] = array(
+				'id'          => $post->ID,
+				'url'         => wp_get_attachment_url( $post->ID ),
+				'thumb'       => wp_get_attachment_image_url( $post->ID, 'thumbnail' ) ?: wp_get_attachment_url( $post->ID ),
+				'title'       => $post->post_title,
+				'alt_text'    => $alt,
+				'description' => $post->post_content,
+				'filename'    => $file ? basename( $file ) : '',
+				'missing_alt' => '' === $alt,
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'success'     => true,
+				'items'       => $items,
+				'count'       => count( $items ),
+				'missing_alt' => count( array_filter( array_column( $items, 'missing_alt' ) ) ),
+				'total'       => (int) $query->found_posts,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Seiten oder Beiträge mit SEO-Angaben (unser SEO-Modul, Yoast oder Rank Math).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function get_pages( WP_REST_Request $request ): WP_REST_Response {
+		$type  = in_array( $request->get_param( 'type' ), array( 'page', 'post' ), true ) ? (string) $request->get_param( 'type' ) : 'page';
+		$query = new WP_Query(
+			array(
+				'post_type'      => $type,
+				'post_status'    => 'publish',
+				'posts_per_page' => 50,
+				'orderby'        => 'modified',
+				'order'          => 'DESC',
+			)
+		);
+
+		$pages = array();
+		foreach ( $query->posts as $post ) {
+			if ( ! $post instanceof WP_Post ) {
+				continue;
+			}
+			$values = array(
+				'seo_title'     => '',
+				'meta_desc'     => '',
+				'focus_keyword' => '',
+			);
+			if ( Seo_Info::handles( $post ) ) {
+				$values = Seo_Info::read( $post->ID );
+			}
+			$fallbacks = array(
+				'seo_title'     => array( '_yoast_wpseo_title', 'rank_math_title' ),
+				'meta_desc'     => array( '_yoast_wpseo_metadesc', 'rank_math_description' ),
+				'focus_keyword' => array( '_yoast_wpseo_focuskw', 'rank_math_focus_keyword' ),
+			);
+			foreach ( $fallbacks as $field => $keys ) {
+				foreach ( $keys as $key ) {
+					if ( '' === $values[ $field ] ) {
+						$values[ $field ] = (string) get_post_meta( $post->ID, $key, true );
+					}
+				}
+			}
+
+			$pages[] = array(
+				'id'            => $post->ID,
+				'title'         => get_the_title( $post ),
+				'url'           => get_permalink( $post ),
+				'seo_title'     => $values['seo_title'],
+				'meta_desc'     => $values['meta_desc'],
+				'focus_keyword' => $values['focus_keyword'],
+				'has_seo'       => '' !== $values['meta_desc'],
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'success'     => true,
+				'pages'       => $pages,
+				'count'       => count( $pages ),
+				'missing_seo' => count( array_filter( $pages, static fn( $p ) => ! $p['has_seo'] ) ),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Alt-Text, Titel und Beschreibung eines Bildes speichern.
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function update_media( WP_REST_Request $request ): WP_REST_Response {
+		$body        = self::body( $request );
+		$media_id    = absint( self::input( $body, $request, 'media_id' ) );
+		$alt_text    = self::text( self::input( $body, $request, 'alt_text' ) );
+		$title       = self::text( self::input( $body, $request, 'title' ) );
+		$raw_desc    = self::input( $body, $request, 'description' );
+		$description = is_scalar( $raw_desc ) ? wp_kses_post( (string) $raw_desc ) : '';
+
+		if ( ! $media_id ) {
+			return new WP_REST_Response( array( 'error' => 'media_id fehlt.' ), 400 );
+		}
+		$post = get_post( $media_id );
+		if ( ! $post || 'attachment' !== $post->post_type ) {
+			return new WP_REST_Response( array( 'error' => "Medium $media_id nicht gefunden." ), 404 );
+		}
+
+		// delete + add, damit der Wert auch bei Gleichheit neu gesetzt wird.
+		delete_post_meta( $media_id, '_wp_attachment_image_alt' );
+		add_post_meta( $media_id, '_wp_attachment_image_alt', wp_slash( $alt_text ), true );
+
+		$update = array( 'ID' => $media_id );
+		if ( '' !== $title ) {
+			$update['post_title'] = $title;
+		}
+		if ( '' !== $description ) {
+			$update['post_content'] = $description;
+		}
+		if ( count( $update ) > 1 ) {
+			wp_update_post( wp_slash( $update ) );
+		}
+
+		$saved_alt = (string) get_post_meta( $media_id, '_wp_attachment_image_alt', true );
+		return new WP_REST_Response(
+			array(
+				'success'   => true,
+				'media_id'  => $media_id,
+				'saved_alt' => $saved_alt,
+				'match'     => $saved_alt === $alt_text,
+			),
+			200
+		);
+	}
+
+	/**
+	 * SEO-Titel, Beschreibung und Fokus-Keyword speichern.
+	 * Unser SEO-Modul (falls eingeschaltet), sonst bzw. zusätzlich Yoast und Rank Math.
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function update_seo( WP_REST_Request $request ): WP_REST_Response {
+		$body          = self::body( $request );
+		$post_id       = absint( self::input( $body, $request, 'post_id' ) );
+		$seo_title     = self::text( self::input( $body, $request, 'seo_title' ) );
+		$meta_desc     = self::text( self::input( $body, $request, 'meta_desc' ) );
+		$focus_keyword = self::text( self::input( $body, $request, 'focus_keyword' ) );
+
+		if ( ! $post_id ) {
+			return new WP_REST_Response( array( 'error' => 'post_id fehlt.' ), 400 );
+		}
+		$post = get_post( $post_id );
+		if ( ! $post instanceof WP_Post ) {
+			return new WP_REST_Response( array( 'error' => "Beitrag $post_id nicht gefunden." ), 404 );
+		}
+
+		$saved  = array();
+		$mb     = Seo_Info::handles( $post );
+		$verify = array();
+
+		if ( $mb ) {
+			$saved = Seo_Info::write( $post, $seo_title, $meta_desc, $focus_keyword );
+			$read  = Seo_Info::read( $post_id );
+			$verify = array(
+				'title_check' => $read['seo_title'],
+				'desc_check'  => $read['meta_desc'],
+			);
+		}
+
+		// Yoast: wie im Einzel-Plugin – immer, wenn unser SEO-Modul die Seite nicht verwaltet,
+		// sonst nur, wenn Yoast tatsächlich installiert ist.
+		if ( ! $mb || defined( 'WPSEO_VERSION' ) ) {
+			$yoast = array(
+				'yoast_title' => array( '_yoast_wpseo_title', $seo_title ),
+				'yoast_desc'  => array( '_yoast_wpseo_metadesc', $meta_desc ),
+				'yoast_kw'    => array( '_yoast_wpseo_focuskw', $focus_keyword ),
+			);
+			foreach ( $yoast as $field => [ $key, $value ] ) {
+				if ( '' === $value ) {
+					continue;
+				}
+				delete_post_meta( $post_id, $key );
+				$saved[ $field ] = false !== add_post_meta( $post_id, $key, wp_slash( $value ), true ) ? 'ok' : 'failed';
+			}
+			if ( ! $mb ) {
+				$verify = array(
+					'title_check' => (string) get_post_meta( $post_id, '_yoast_wpseo_title', true ),
+					'desc_check'  => (string) get_post_meta( $post_id, '_yoast_wpseo_metadesc', true ),
+				);
+			}
+		}
+
+		// Gleiche Schlüssel wie bisher, falls das Cockpit sie auswertet.
+		if ( $mb && ! defined( 'WPSEO_VERSION' ) ) {
+			foreach ( array( 'mb_title' => 'yoast_title', 'mb_desc' => 'yoast_desc', 'mb_kw' => 'yoast_kw' ) as $from => $to ) {
+				if ( isset( $saved[ $from ] ) ) {
+					$saved[ $to ] = $saved[ $from ];
+				}
+			}
+		}
+
+		if ( defined( 'RANK_MATH_VERSION' ) ) {
+			if ( '' !== $seo_title ) {
+				update_post_meta( $post_id, 'rank_math_title', wp_slash( $seo_title ) );
+			}
+			if ( '' !== $meta_desc ) {
+				update_post_meta( $post_id, 'rank_math_description', wp_slash( $meta_desc ) );
+			}
+			if ( '' !== $focus_keyword ) {
+				update_post_meta( $post_id, 'rank_math_focus_keyword', wp_slash( $focus_keyword ) );
+			}
+		}
+
+		$failed = array_keys( array_filter( $saved, static fn( $v ) => 'failed' === $v ) );
+		return new WP_REST_Response(
+			array(
+				'success' => ! $failed,
+				'post_id' => $post_id,
+				'saved'   => $saved,
+				'verify'  => $verify,
+				'error'   => $failed ? 'Einige Felder konnten nicht gespeichert werden: ' . implode( ', ', $failed ) : null,
+			),
+			$failed ? 500 : 200
+		);
+	}
+
+	/**
+	 * Google-Search-Console: Bestätigungsdatei im Web-Root anlegen oder löschen.
+	 * Erlaubt sind ausschließlich Dateien „google<hex>.html“ mit dem Google-Inhalt.
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function verify_file( WP_REST_Request $request ): WP_REST_Response {
+		$body    = self::body( $request );
+		$action  = self::text( $body['action'] ?? 'create' );
+		$fname   = sanitize_file_name( self::text( $body['filename'] ?? '' ) );
+		$content = is_scalar( $body['content'] ?? null ) ? (string) $body['content'] : '';
+
+		if ( '' === $fname ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'error'   => 'filename fehlt.',
+				),
+				400
+			);
+		}
+		if ( ! preg_match( '/^google[0-9a-f]+\.html$/i', $fname ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'error'   => 'Nur google<hex>.html erlaubt.',
+				),
+				400
+			);
+		}
+
+		$path = trailingslashit( ABSPATH ) . $fname;
+
+		if ( 'delete' === $action ) {
+			if ( file_exists( $path ) ) {
+				wp_delete_file( $path );
+			}
+			return new WP_REST_Response( array( 'success' => ! file_exists( $path ) ), 200 );
+		}
+
+		// Nur der von Google vorgegebene Inhalt – kein beliebiges HTML im Web-Root.
+		if ( '' === trim( $content ) ) {
+			$content = 'google-site-verification: ' . $fname;
+		}
+		if ( ! preg_match( '/^google-site-verification:\s*google[0-9a-f]+\.html\s*$/i', $content ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'error'   => 'Ungültiger Inhalt – erwartet wird „google-site-verification: google<hex>.html“.',
+				),
+				400
+			);
+		}
+
+		$ok = false !== file_put_contents( $path, $content ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Kleine Bestätigungsdatei im Web-Root.
+		return new WP_REST_Response(
+			array(
+				'success' => $ok,
+				'file'    => $ok ? $fname : null,
+			),
+			$ok ? 200 : 500
+		);
+	}
+
+	/**
+	 * Caches leeren und Sitemaps neu erzeugen lassen.
+	 */
+	public static function flush_sitemap(): WP_REST_Response {
+		if ( function_exists( 'wp_cache_flush' ) ) {
+			wp_cache_flush();
+		}
+		if ( function_exists( 'w3tc_flush_all' ) ) {
+			w3tc_flush_all();
+		}
+		if ( function_exists( 'rocket_clean_domain' ) ) {
+			rocket_clean_domain();
+		}
+		if ( class_exists( 'LiteSpeed_Cache_API' ) && method_exists( 'LiteSpeed_Cache_API', 'purge_all' ) ) {
+			\LiteSpeed_Cache_API::purge_all();
+		}
+		if ( class_exists( 'WPSEO_Sitemaps' ) ) {
+			do_action( 'wpseo_sitemap_index_links' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Yoast-Hook.
+		}
+		if ( Seo_Info::mb_seo_active() && class_exists( \MediaBees\AIO\Modules\Seo\Llms_Txt::class ) ) {
+			\MediaBees\AIO\Modules\Seo\Llms_Txt::clear_cache();
+		}
+		return new WP_REST_Response( array( 'success' => true ), 200 );
+	}
+}

@@ -1,0 +1,534 @@
+/**
+ * MediaBees All In One – Medienordner (Ordnerleiste in der Mediathek und im Mediathek-Fenster).
+ * Helles WordPress-Design, Akzent im MediaBees-Gelb.
+ */
+
+.mbaio-mf-panel {
+	--mbaio-mf-accent: #f7c508;
+	--mbaio-mf-accent-soft: rgba(247, 197, 8, 0.18);
+	--mbaio-mf-focus: var(--wp-admin-theme-color, #2271b1);
+	box-sizing: border-box;
+	padding: 12px 8px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	background: #fff;
+	color: #1d2327;
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+.mbaio-mf-panel *,
+.mbaio-mf-panel *::before,
+.mbaio-mf-panel *::after {
+	box-sizing: border-box;
+}
+
+.mbaio-mf-sr {
+	position: absolute !important;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	clip-path: inset(50%);
+	border: 0;
+	white-space: nowrap;
+}
+
+/* Kopf */
+.mbaio-mf-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin: 0 0 6px;
+	padding: 0 6px 10px;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.mbaio-mf-panel .mbaio-mf-title {
+	margin: 0;
+	padding: 0;
+	color: #1d2327;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.mbaio-mf-panel .button.mbaio-mf-new {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	min-height: 30px;
+	margin: 0;
+	padding: 0 10px 0 6px;
+	line-height: 1;
+}
+
+.mbaio-mf-panel .mbaio-mf-new .dashicons {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	font-size: 18px;
+	line-height: 18px;
+	vertical-align: middle;
+}
+
+/* Baum */
+.mbaio-mf-panel ul.mbaio-mf-tree,
+.mbaio-mf-panel ul.mbaio-mf-children {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.mbaio-mf-panel li.mbaio-mf-item {
+	margin: 0;
+	padding: 0;
+}
+
+.mbaio-mf-panel li.mbaio-mf-sep {
+	height: 1px;
+	margin: 6px 4px;
+	background: #f0f0f1;
+}
+
+.mbaio-mf-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding-left: calc(var(--mbaio-mf-depth, 0) * 14px);
+	border-radius: 6px;
+}
+
+.mbaio-mf-row:hover {
+	background: #f6f7f7;
+}
+
+.mbaio-mf-row.is-current {
+	background: var(--mbaio-mf-accent-soft);
+	box-shadow: inset 3px 0 0 var(--mbaio-mf-accent);
+}
+
+.mbaio-mf-row[draggable="true"] {
+	cursor: grab;
+}
+
+.mbaio-mf-toggle,
+.mbaio-mf-spacer {
+	flex: 0 0 22px;
+	width: 22px;
+	height: 30px;
+}
+
+.mbaio-mf-panel .mbaio-mf-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: #646970;
+	cursor: pointer;
+}
+
+.mbaio-mf-toggle .dashicons {
+	width: 16px;
+	height: 16px;
+	font-size: 16px;
+	transition: transform 0.15s ease;
+}
+
+.mbaio-mf-toggle[aria-expanded="true"] .dashicons {
+	transform: rotate(90deg);
+}
+
+.mbaio-mf-panel .mbaio-mf-folder {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	min-height: 32px;
+	margin: 0;
+	padding: 5px 4px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.mbaio-mf-folder .dashicons {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	color: #8c8f94;
+	font-size: 18px;
+}
+
+.mbaio-mf-row.is-current .mbaio-mf-folder .dashicons {
+	color: #9a7a00;
+}
+
+.mbaio-mf-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.mbaio-mf-row.is-current .mbaio-mf-name {
+	font-weight: 600;
+}
+
+.mbaio-mf-count {
+	flex: none;
+	padding: 0 7px;
+	border-radius: 999px;
+	background: #f0f0f1;
+	color: #50575e;
+	font-size: 11px;
+	line-height: 18px;
+}
+
+.mbaio-mf-row.is-current .mbaio-mf-count {
+	background: #fff;
+}
+
+.mbaio-mf-panel .mbaio-mf-more {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: #50575e;
+	cursor: pointer;
+	opacity: 0;
+}
+
+.mbaio-mf-row:hover .mbaio-mf-more,
+.mbaio-mf-row:focus-within .mbaio-mf-more,
+.mbaio-mf-more[aria-expanded="true"] {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.mbaio-mf-panel .mbaio-mf-more {
+		opacity: 1;
+	}
+}
+
+.mbaio-mf-panel .mbaio-mf-more:hover,
+.mbaio-mf-panel .mbaio-mf-toggle:hover {
+	background: #e8e9eb;
+	color: #1d2327;
+}
+
+.mbaio-mf-panel button:focus,
+.mbaio-mf-menu button:focus {
+	outline: none;
+	box-shadow: none;
+}
+
+.mbaio-mf-panel button:focus-visible,
+.mbaio-mf-menu button:focus-visible {
+	outline: 2px solid var(--mbaio-mf-focus, #2271b1);
+	outline-offset: -2px;
+}
+
+.mbaio-mf-empty {
+	margin: 8px 10px 2px;
+	color: #646970;
+	font-size: 12px;
+}
+
+/* Eingabefeld (Anlegen / Umbenennen) */
+.mbaio-mf-edit {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 3px 4px;
+}
+
+.mbaio-mf-item--new > .mbaio-mf-edit {
+	padding-left: calc(26px + var(--mbaio-mf-depth, 0) * 14px);
+}
+
+.mbaio-mf-panel input.mbaio-mf-input {
+	width: 100%;
+	min-height: 30px;
+	margin: 0;
+	padding: 2px 8px;
+}
+
+/* Drag & Drop */
+.mbaio-mf-row.is-drop-into {
+	background: var(--mbaio-mf-accent-soft);
+	box-shadow: inset 0 0 0 2px var(--mbaio-mf-accent);
+}
+
+.mbaio-mf-row.is-drop-before::before,
+.mbaio-mf-row.is-drop-after::after {
+	content: "";
+	position: absolute;
+	right: 4px;
+	left: calc(var(--mbaio-mf-depth, 0) * 14px + 22px);
+	height: 3px;
+	border-radius: 2px;
+	background: #1d2327;
+	pointer-events: none;
+}
+
+.mbaio-mf-row.is-drop-before::before {
+	top: -2px;
+}
+
+.mbaio-mf-row.is-drop-after::after {
+	bottom: -2px;
+}
+
+.mbaio-mf-rootdrop {
+	display: none;
+	margin: 8px 4px 0;
+	padding: 10px;
+	border: 2px dashed #c3c4c7;
+	border-radius: 6px;
+	color: #646970;
+	font-size: 12px;
+	text-align: center;
+}
+
+.mbaio-mf-panel.is-dragging-folder .mbaio-mf-rootdrop {
+	display: block;
+}
+
+.mbaio-mf-rootdrop.is-drop-into {
+	border-color: var(--mbaio-mf-accent);
+	background: var(--mbaio-mf-accent-soft);
+	color: #1d2327;
+}
+
+.mbaio-mf-dragimage {
+	position: fixed;
+	top: -200px;
+	left: -200px;
+	padding: 6px 12px;
+	border-radius: 999px;
+	background: #1d2327;
+	color: #fff;
+	font: 600 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	white-space: nowrap;
+}
+
+/* Aktionsmenü */
+.mbaio-mf-menu {
+	position: fixed;
+	z-index: 200000;
+	min-width: 210px;
+	padding: 4px;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	background: #fff;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.mbaio-mf-menu button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	margin: 0;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: #1d2327;
+	font: inherit;
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.mbaio-mf-menu button:hover,
+.mbaio-mf-menu button:focus {
+	background: #f0f0f1;
+}
+
+.mbaio-mf-menu button .dashicons {
+	width: 18px;
+	height: 18px;
+	color: #646970;
+	font-size: 18px;
+}
+
+.mbaio-mf-menu button[aria-disabled="true"] {
+	color: #8c8f94;
+	cursor: default;
+}
+
+.mbaio-mf-menu button.is-danger,
+.mbaio-mf-menu button.is-danger .dashicons {
+	color: #b32d2e;
+}
+
+/* Dialog „Zielordner“ */
+.mbaio-mf-dialog {
+	width: calc(100% - 32px);
+	max-width: 420px;
+	padding: 20px 22px;
+	border: 0;
+	border-radius: 8px;
+	background: #fff;
+	color: #1d2327;
+	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+	font-size: 13px;
+}
+
+.mbaio-mf-dialog::backdrop {
+	background: rgba(0, 0, 0, 0.5);
+}
+
+.mbaio-mf-dialog h2 {
+	margin: 0 0 14px;
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.mbaio-mf-dialog label {
+	display: block;
+	margin: 0 0 6px;
+	font-weight: 600;
+}
+
+.mbaio-mf-dialog select {
+	width: 100%;
+	max-width: none;
+}
+
+.mbaio-mf-dialog__actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 18px;
+}
+
+/* Mediathek (Raster und Liste): Leiste links, mitlaufend beim Scrollen */
+.mbaio-mf-layout {
+	display: flex;
+	align-items: flex-start;
+	gap: 20px;
+}
+
+.mbaio-mf-layout > .media-frame,
+.mbaio-mf-layout > #posts-filter {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.mbaio-mf-layout > .mbaio-mf-panel {
+	position: sticky;
+	top: 52px;
+	flex: 0 0 260px;
+	width: 260px;
+	max-height: calc(100vh - 72px);
+	margin-top: 10px;
+	overflow: auto;
+}
+
+.mbaio-mf-layout--list > .mbaio-mf-panel {
+	margin-top: 8px;
+}
+
+@media screen and (max-width: 960px) {
+	.mbaio-mf-layout > .mbaio-mf-panel {
+		flex-basis: 220px;
+		width: 220px;
+	}
+}
+
+@media screen and (max-width: 782px) {
+	.mbaio-mf-layout {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 12px;
+	}
+
+	.mbaio-mf-layout > .mbaio-mf-panel {
+		position: static;
+		flex: none;
+		width: auto;
+		max-height: 300px;
+	}
+}
+
+/* Mediathek-Fenster (Elementor, Block-Editor …): Leiste als linke Spalte */
+.media-frame:not(.mode-grid) .mbaio-mf-panel--modal {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 2;
+	width: 240px;
+	overflow: auto;
+	border: 0;
+	border-right: 1px solid #dcdcde;
+	border-radius: 0;
+	background: #f6f7f7;
+}
+
+.media-frame:not(.mode-grid) .mbaio-mf-panel--modal .mbaio-mf-row:hover {
+	background: #ececed;
+}
+
+.media-frame:not(.mode-grid) .mbaio-mf-panel--modal .mbaio-mf-row.is-current {
+	background: var(--mbaio-mf-accent-soft);
+}
+
+.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser .media-toolbar,
+.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser:not(.has-load-more) .attachments,
+.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser.has-load-more .attachments-wrapper,
+.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser .uploader-inline {
+	left: 240px;
+}
+
+@media screen and (max-width: 900px) {
+	.media-frame:not(.mode-grid) .mbaio-mf-panel--modal {
+		display: none;
+	}
+
+	.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser .media-toolbar,
+	.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser:not(.has-load-more) .attachments,
+	.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser.has-load-more .attachments-wrapper,
+	.media-frame:not(.mode-grid) .attachments-browser.mbaio-mf-browser .uploader-inline {
+		left: 0;
+	}
+}
+
+/* Dateien, die gerade gezogen werden können */
+.attachments-browser.mbaio-mf-browser li.attachment[draggable="true"] {
+	-webkit-user-drag: element;
+}
+
+#the-list > tr[draggable="true"] {
+	cursor: grab;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mbaio-mf-toggle .dashicons {
+		transition: none;
+	}
+}

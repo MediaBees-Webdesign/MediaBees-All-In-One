@@ -1,0 +1,118 @@
+/**
+ * MediaBees All In One – Barrierefreiheit: Anpassungen der Seite.
+ * Wird nur geladen, wenn ein Besucher im Widget etwas eingestellt hat.
+ * Das Widget (#mbaio-a11y) liegt im Shadow DOM und ist hier überall ausgenommen.
+ */
+
+/* ---------- Zeilenabstand ---------- */
+html.mbaio-a11y-lh-1 body *:not(#mbaio-a11y) { line-height: 1.5 !important; }
+html.mbaio-a11y-lh-2 body *:not(#mbaio-a11y) { line-height: 1.8 !important; }
+html.mbaio-a11y-lh-3 body *:not(#mbaio-a11y) { line-height: 2.1 !important; }
+
+/* ---------- Zeichen- und Wortabstand ---------- */
+html.mbaio-a11y-ls-1 body *:not(#mbaio-a11y) { letter-spacing: 0.04em !important; word-spacing: 0.1em !important; }
+html.mbaio-a11y-ls-2 body *:not(#mbaio-a11y) { letter-spacing: 0.08em !important; word-spacing: 0.16em !important; }
+html.mbaio-a11y-ls-3 body *:not(#mbaio-a11y) { letter-spacing: 0.12em !important; word-spacing: 0.24em !important; }
+
+/* ---------- Lesbare Schrift (nur echte Icon-Schriften bleiben unverändert) ---------- */
+html.mbaio-a11y-font body *:not(#mbaio-a11y):not(:is(code, pre, kbd, samp, [class^="eicon-"], [class*=" eicon-"], [class^="fa-"], [class*=" fa-"], .fa, .fas, .far, .fab, .fal, .fad, .dashicons, [class^="dashicons-"], [class*=" dashicons-"], .material-icons, .material-symbols-outlined, .material-symbols-rounded, [class^="icon-"], [class*=" icon-"], [class^="ti-"], [class*=" ti-"])) {
+	font-family: Verdana, "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif !important;
+}
+
+/* ---------- Text linksbündig ---------- */
+html.mbaio-a11y-align body *:not(#mbaio-a11y) { text-align: left !important; }
+
+/* ---------- Kontrast über Filter (gilt für die ganze Seite) ---------- */
+html.mbaio-a11y-contrast-high { filter: contrast(1.45) saturate(1.15); }
+html.mbaio-a11y-contrast-gray { filter: grayscale(1); }
+html.mbaio-a11y-contrast-invert { filter: invert(1) hue-rotate(180deg); background: #fff; }
+/* Fotos, Videos und das Widget wieder zurückdrehen, damit sie normal aussehen. */
+html.mbaio-a11y-contrast-invert img,
+html.mbaio-a11y-contrast-invert picture,
+html.mbaio-a11y-contrast-invert video,
+html.mbaio-a11y-contrast-invert iframe,
+html.mbaio-a11y-contrast-invert #mbaio-a11y { filter: invert(1) hue-rotate(180deg) !important; }
+html.mbaio-a11y-contrast-invert picture img { filter: none !important; }
+
+/* ---------- Dunkler Kontrast ---------- */
+html.mbaio-a11y-contrast-dark,
+html.mbaio-a11y-contrast-dark body { background: #000 !important; }
+html.mbaio-a11y-contrast-dark body *:not(#mbaio-a11y) {
+	background-color: #000 !important;
+	border-color: #6b6b6b !important;
+	color: #fff !important;
+	text-shadow: none !important;
+	box-shadow: none !important;
+}
+html.mbaio-a11y-contrast-dark body a:not(#mbaio-a11y),
+html.mbaio-a11y-contrast-dark body a:not(#mbaio-a11y) * { color: #ffd60a !important; }
+html.mbaio-a11y-contrast-dark body :is(button, input, select, textarea, [role="button"]):not(#mbaio-a11y) { border: 1px solid #fff !important; }
+html.mbaio-a11y-contrast-dark body ::placeholder { color: #bdbdbd !important; opacity: 1 !important; }
+
+/* ---------- Heller Kontrast ---------- */
+html.mbaio-a11y-contrast-light,
+html.mbaio-a11y-contrast-light body { background: #fff !important; }
+html.mbaio-a11y-contrast-light body *:not(#mbaio-a11y) {
+	background-color: #fff !important;
+	border-color: #767676 !important;
+	color: #000 !important;
+	text-shadow: none !important;
+	box-shadow: none !important;
+}
+html.mbaio-a11y-contrast-light body a:not(#mbaio-a11y),
+html.mbaio-a11y-contrast-light body a:not(#mbaio-a11y) * { color: #0b3fae !important; }
+html.mbaio-a11y-contrast-light body :is(button, input, select, textarea, [role="button"]):not(#mbaio-a11y) { border: 1px solid #000 !important; }
+html.mbaio-a11y-contrast-light body ::placeholder { color: #595959 !important; opacity: 1 !important; }
+
+/* ---------- Links hervorheben ---------- */
+html.mbaio-a11y-links body a:not(#mbaio-a11y) {
+	outline: 2px solid #ffd60a !important;
+	outline-offset: 2px !important;
+	box-shadow: 0 0 0 4px #111 !important;
+	text-decoration: underline !important;
+	text-decoration-thickness: 2px !important;
+	text-underline-offset: 3px !important;
+}
+
+/* ---------- Überschriften hervorheben ---------- */
+html.mbaio-a11y-headings body :is(h1, h2, h3, h4, h5, h6, [role="heading"]):not(#mbaio-a11y) {
+	outline: 2px dashed currentColor !important;
+	outline-offset: 4px !important;
+}
+
+/* ---------- Großer Mauszeiger ---------- */
+html.mbaio-a11y-cursor,
+html.mbaio-a11y-cursor body,
+html.mbaio-a11y-cursor body * {
+	cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M6 3l30 27H22l8 15-6 3-8-15-10 9z' fill='%23000' stroke='%23fff' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E") 6 3, auto !important;
+}
+html.mbaio-a11y-cursor body :is(a, button, [role="button"], label, select, summary, input[type="checkbox"], input[type="radio"], input[type="submit"]),
+html.mbaio-a11y-cursor body :is(a, button, [role="button"], label, summary) * {
+	cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M18 4c2.2 0 4 1.8 4 4v13l2-.3c2-.2 3.6.8 4.2 2.4 2-.6 4 .4 4.6 2.2 2-.4 3.8.8 4.2 2.8l.9 6.4c.6 4.3-.4 7.4-2.7 10.4L33 46H17l-7.6-10.5c-1-1.4-.9-3.3.3-4.5 1.3-1.3 3.4-1.4 4.8-.2L14 31V8c0-2.2 1.8-4 4-4z' fill='%23000' stroke='%23fff' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E") 18 4, pointer !important;
+}
+html.mbaio-a11y-cursor body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]), textarea, [contenteditable="true"]) { cursor: text !important; }
+
+/* ---------- Animationen stoppen ---------- */
+html.mbaio-a11y-calm *,
+html.mbaio-a11y-calm *::before,
+html.mbaio-a11y-calm *::after {
+	animation-duration: 0.01ms !important;
+	animation-iteration-count: 1 !important;
+	animation-delay: 0s !important;
+	transition-duration: 0.01ms !important;
+	transition-delay: 0s !important;
+	scroll-behavior: auto !important;
+}
+/* Elementor-Einblendungen sofort zeigen, Laufbänder anhalten. */
+html.mbaio-a11y-calm .elementor-invisible { visibility: visible !important; }
+html.mbaio-a11y-calm .mbl__track,
+html.mbaio-a11y-calm .mbl__item { animation: none !important; }
+html.mbaio-a11y-calm .elementor-headline-dynamic-wrapper *,
+html.mbaio-a11y-calm .elementor-ken-burns { animation: none !important; transform: none !important; }
+
+/* ---------- Bilder ausblenden ---------- */
+html.mbaio-a11y-noimg body :is(img, picture, video, svg image, [role="img"]):not(#mbaio-a11y) { visibility: hidden !important; }
+/* Hintergrundbilder: vom Skript markiert, Fläche passend zur Textfarbe (Verläufe bleiben). */
+html.mbaio-a11y-noimg body [data-mbaio-noimg] { background-image: none !important; }
+html.mbaio-a11y-noimg body [data-mbaio-noimg="dark"] { background-color: #2b2d31 !important; }
+html.mbaio-a11y-noimg body [data-mbaio-noimg="light"] { background-color: #f1f2f4 !important; }
