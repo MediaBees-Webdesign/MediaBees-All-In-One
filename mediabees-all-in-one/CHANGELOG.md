@@ -14,6 +14,15 @@ Bei jeder neuen Version anpassen:
 4. `Stable tag:` in `readme.txt` + Eintrag in dieser Datei
 5. Veröffentlichen: auf GitHub (`MediaBees-Webdesign/MediaBees-All-In-One`) unter *Releases → Draft a new release* den Tag `vX.Y.Z` anlegen, den Eintrag aus dieser Datei als Text einfügen und die ZIP `mediabees-all-in-one-X.Y.Z.zip` (Ordner `mediabees-all-in-one/` darin) anhängen, dann *Publish release*. Ab dann bieten alle Websites das Update an.
 
+## [1.75.0] – 2026-12-18
+
+### Backup jetzt starten (Connector)
+- Neuer Endpunkt `/backup-start` (gleiche Token-Prüfung wie `/backup-remote`). **POST** legt über WPvivids PHP-Klassen ein Backup (Dateien + Datenbank) an, das nur auf den Speicher „MediaBees Storage Box“ (SFTP, WebDAV oder S3) geht, und startet es per WP-Cron im Hintergrund. Die Antwort kommt sofort. WPvivids Admin-JavaScript wird nicht gebraucht.
+- Optional `set_schedule: true` schaltet zusätzlich den WPvivid-Zeitplan ein (Standard wöchentlich, Dateien + Datenbank, nur Speicher), `frequency` wählt einen anderen Rhythmus, `start: false` setzt nur den Zeitplan.
+- **GET** liefert Zeitplan (`enabled`, `recurrence`, `next_start`, `remote`/`local`), den gefundenen Speicher und den Stand des letzten oder laufenden Backups (`task`).
+- Läuft schon ein Backup, kommt `already: true` statt eines zweiten Starts. Fehlt der Speicher, kommt `no_remote: true`.
+- Connector-Version 1.12.0.
+
 ## [1.74.0] – 2026-12-12
 
 ### Backup-Ziel: automatischer Port-Test und WebDAV-Ausweg

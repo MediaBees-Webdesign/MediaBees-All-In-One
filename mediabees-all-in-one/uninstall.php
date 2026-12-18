@@ -24,7 +24,7 @@ if ( ! defined( 'MBAIO_FILE' ) ) {
 	define( 'MBAIO_FILE', MBAIO_PATH . 'mediabees-all-in-one.php' );
 }
 if ( ! defined( 'MBAIO_VERSION' ) ) {
-	define( 'MBAIO_VERSION', '1.74.0' );
+	define( 'MBAIO_VERSION', '1.75.0' );
 }
 
 require_once MBAIO_PATH . 'includes/autoload.php';

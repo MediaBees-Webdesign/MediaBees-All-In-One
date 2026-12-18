@@ -36,6 +36,8 @@ final class Rest_Api {
 	 */
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		// Startet ein vorbereitetes WPvivid-Backup im Hintergrund (siehe start_backup()).
+		add_action( self::CRON_RUN_BACKUP, array( self::class, 'cron_run_backup' ) );
 		// Viele Websites sperren die REST-API für nicht angemeldete Besucher. Für den eigenen
 		// Namespace wird die Sperre aufgehoben – aber nur mit gültigem Token.
 		add_filter( 'rest_authentication_errors', array( self::class, 'allow_own_namespace' ), PHP_INT_MAX );
@@ -275,6 +277,22 @@ final class Rest_Api {
 				array(
 					'methods'             => 'POST',
 					'callback'            => array( self::class, 'set_backup_remote' ),
+					'permission_callback' => $auth,
+				),
+			)
+		);
+		register_rest_route(
+			$ns,
+			'/backup-start',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( self::class, 'get_backup_start' ),
+					'permission_callback' => $auth,
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( self::class, 'start_backup' ),
 					'permission_callback' => $auth,
 				),
 			)
@@ -931,6 +949,331 @@ final class Rest_Api {
 				'port_open' => $probe,
 			)
 		);
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Backup jetzt starten (WPvivid), seit 1.75.0
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Cron-Ereignis, das ein vorbereitetes Backup ausführt.
+	 */
+	public const CRON_RUN_BACKUP = 'mbaio_run_wpvivid_backup';
+
+	/**
+	 * Namen der Speicher, die das Cockpit in WPvivid anlegt.
+	 *
+	 * @return string[]
+	 */
+	private static function cockpit_remote_names(): array {
+		return array( self::REMOTE_NAME, self::REMOTE_NAME_WEBDAV, 'MediaBees S3 Storage' );
+	}
+
+	/**
+	 * Den vom Cockpit angelegten Speicher suchen (SFTP bevorzugt, sonst WebDAV/S3).
+	 *
+	 * @return array{id:string, name:string, type:string}|null
+	 */
+	private static function find_cockpit_remote(): ?array {
+		$all   = \WPvivid_Setting::get_option( 'wpvivid_upload_setting' );
+		$found = array();
+		foreach ( (array) $all as $id => $remote ) {
+			if ( ! is_array( $remote ) || ! in_array( $remote['name'] ?? '', self::cockpit_remote_names(), true ) ) {
+				continue;
+			}
+			$found[ (string) $remote['name'] ] = array(
+				'id'   => (string) $id,
+				'name' => (string) $remote['name'],
+				'type' => (string) ( $remote['type'] ?? '' ),
+			);
+		}
+		foreach ( self::cockpit_remote_names() as $name ) {
+			if ( isset( $found[ $name ] ) ) {
+				return $found[ $name ];
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Zeitplan so lesen, wie WPvivid ihn wirklich ausführt (WP-Cron-Ereignis, nicht nur die Option).
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function schedule_state(): array {
+		$sched = \WPvivid_Schedule::get_schedule();
+		$sched = is_array( $sched ) ? $sched : array();
+		$back  = isset( $sched['backup'] ) && is_array( $sched['backup'] ) ? $sched['backup'] : array();
+		return array(
+			'enabled'    => ! empty( $sched['enable'] ),
+			'recurrence' => $sched['recurrence'] ?? null,
+			'next_start' => ! empty( $sched['next_start'] ) ? gmdate( 'c', (int) $sched['next_start'] ) : null,
+			'remote'     => ! empty( $back['remote'] ),
+			'local'      => ! empty( $back['local'] ),
+			'type'       => $back['backup_files'] ?? null,
+		);
+	}
+
+	/**
+	 * Letztes Backup (laufende Aufgabe oder letzte Meldung von WPvivid).
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private static function latest_backup_task(): ?array {
+		$best = null;
+		foreach ( (array) \WPvivid_Setting::get_tasks() as $task ) {
+			if ( ! is_array( $task ) || 'backup' !== ( $task['action'] ?? '' ) ) {
+				continue;
+			}
+			if ( null === $best || (int) ( $task['status']['start_time'] ?? 0 ) > (int) ( $best['status']['start_time'] ?? 0 ) ) {
+				$best = $task;
+			}
+		}
+		if ( null !== $best ) {
+			$state = (string) ( $best['status']['str'] ?? '' );
+			return array(
+				'id'         => (string) ( $best['id'] ?? '' ),
+				'type'       => (string) ( $best['type'] ?? '' ),
+				'state'      => $state,
+				'running'    => in_array( $state, array( 'running', 'no_responds', 'wait_resume' ), true ),
+				'started_at' => ! empty( $best['status']['start_time'] ) ? gmdate( 'c', (int) $best['status']['start_time'] ) : null,
+				'progress'   => (int) ( $best['data']['backup']['progress'] ?? 0 ),
+				'upload'     => (int) ( $best['data']['upload']['progress'] ?? 0 ),
+				'error'      => ! empty( $best['status']['error'] ) ? self::short_text( (string) $best['status']['error'] ) : null,
+			);
+		}
+		$last = \WPvivid_Setting::get_last_backup_message( 'wpvivid_last_msg' );
+		if ( is_array( $last ) && ! empty( $last['id'] ) ) {
+			$status = isset( $last['status'] ) && is_array( $last['status'] ) ? $last['status'] : array();
+			return array(
+				'id'         => (string) $last['id'],
+				'type'       => '',
+				'state'      => (string) ( $status['str'] ?? '' ),
+				'running'    => false,
+				'started_at' => null,
+				'started'    => $status['start_time'] ?? null,
+				'progress'   => 100,
+				'upload'     => 100,
+				'error'      => ! empty( $status['error'] ) ? self::short_text( (string) $status['error'] ) : null,
+			);
+		}
+		return null;
+	}
+
+	/**
+	 * Text kürzen und von Tags befreien.
+	 *
+	 * @param string $text Text.
+	 */
+	private static function short_text( string $text ): string {
+		$text = wp_strip_all_tags( $text );
+		return function_exists( 'mb_substr' ) ? mb_substr( $text, 0, 300 ) : substr( $text, 0, 300 );
+	}
+
+	/**
+	 * Antwort für /backup-start: Zeitplan, Speicher und letztes Backup.
+	 *
+	 * @param array<string, mixed> $extra Zusätzliche Felder.
+	 */
+	private static function start_response( array $extra = array() ): WP_REST_Response {
+		$remote = self::find_cockpit_remote();
+		return new WP_REST_Response(
+			array_merge(
+				array(
+					'success'         => true,
+					'wpvivid'         => true,
+					'wpvivid_version' => defined( 'WPVIVID_PLUGIN_VERSION' ) ? WPVIVID_PLUGIN_VERSION : null,
+					'remote'          => $remote,
+					'schedule'        => self::schedule_state(),
+					'task'            => self::latest_backup_task(),
+				),
+				$extra
+			),
+			200
+		);
+	}
+
+	/**
+	 * Zustand lesen: Zeitplan (an/aus, Rhythmus, Ziel), Speicher, letztes oder laufendes Backup.
+	 */
+	public static function get_backup_start(): WP_REST_Response {
+		return self::guard_wpvivid(
+			static function (): WP_REST_Response {
+				if ( ! self::wpvivid_ready() ) {
+					return new WP_REST_Response(
+						array(
+							'success' => false,
+							'wpvivid' => false,
+							'error'   => 'WPvivid nicht aktiv.',
+						),
+						200
+					);
+				}
+				return self::start_response();
+			}
+		);
+	}
+
+	/**
+	 * Backup (Dateien + Datenbank) jetzt starten, gespeichert nur auf dem Speicher „MediaBees Storage Box“.
+	 *
+	 * Arbeitet direkt mit WPvivids PHP-Klassen, nicht mit dessen Admin-Oberfläche (die auf manchen
+	 * Websites ihr JavaScript nicht lädt). Die Aufgabe wird hier nur angelegt und per WP-Cron im
+	 * Hintergrund gestartet, die Antwort kommt sofort.
+	 *
+	 * Body (alles optional): set_schedule (bool) schaltet zusätzlich den Zeitplan ein
+	 * (wöchentlich, Dateien + Datenbank, nur Speicher), frequency (WPvivid-Rhythmus), start (bool, Standard true).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	public static function start_backup( WP_REST_Request $request ): WP_REST_Response {
+		return self::guard_wpvivid( static fn(): WP_REST_Response => self::run_start_backup( $request ) );
+	}
+
+	/**
+	 * Backup starten (ohne Absicherung, siehe start_backup()).
+	 *
+	 * @param WP_REST_Request $request Anfrage.
+	 */
+	private static function run_start_backup( WP_REST_Request $request ): WP_REST_Response {
+		if ( ! self::wpvivid_ready() ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'wpvivid' => false,
+					'error'   => 'WPvivid nicht installiert/aktiv.',
+				),
+				200
+			);
+		}
+		global $wpvivid_plugin;
+		if ( ! is_object( $wpvivid_plugin ) || ! class_exists( 'WPvivid_taskmanager' ) ) {
+			return self::start_response(
+				array(
+					'success' => false,
+					'error'   => 'WPvivid ist nicht vollständig geladen.',
+				)
+			);
+		}
+
+		$remote = self::find_cockpit_remote();
+		if ( null === $remote ) {
+			return self::start_response(
+				array(
+					'success'   => false,
+					'no_remote' => true,
+					'error'     => 'Kein Backup-Ziel „MediaBees Storage Box“ eingerichtet. Erst „Auf den Seiten einrichten“ ausführen.',
+				)
+			);
+		}
+
+		$body = self::body( $request );
+
+		// Das Cockpit-Ziel als Standard setzen (sonst geht ein „nur Speicher“-Backup ins Leere).
+		\WPvivid_Setting::update_user_history( 'remote_selected', array( $remote['id'] ) );
+
+		$schedule_set = null;
+		if ( ! empty( $body['set_schedule'] ) ) {
+			$freq = self::text( $body['frequency'] ?? 'wpvivid_weekly' );
+			if ( ! in_array( $freq, array( 'wpvivid_12hours', 'wpvivid_daily', 'wpvivid_weekly', 'wpvivid_fortnightly', 'wpvivid_monthly' ), true ) ) {
+				$freq = 'wpvivid_weekly';
+			}
+			$res          = \WPvivid_Schedule::set_schedule_ex(
+				array(
+					'enable'            => 1,
+					'recurrence'        => $freq,
+					'backup_type'       => 'files+db',
+					'save_local_remote' => 'remote',
+					'lock'              => 0,
+				)
+			);
+			$schedule_set = is_array( $res ) && 'success' === ( $res['result'] ?? '' );
+		}
+
+		if ( isset( $body['start'] ) && ! $body['start'] ) {
+			return self::start_response( array( 'schedule_set' => $schedule_set ) );
+		}
+
+		if ( \WPvivid_taskmanager::is_tasks_backup_running() ) {
+			return self::start_response(
+				array(
+					'success'      => false,
+					'already'      => true,
+					'schedule_set' => $schedule_set,
+					'error'        => 'Auf dieser Website läuft schon ein Backup.',
+				)
+			);
+		}
+
+		$options = array(
+			'backup_files'   => 'files+db',
+			'local'          => '0',
+			'remote'         => '1',
+			'remote_options' => array( $remote['id'] => \WPvivid_Setting::get_option( 'wpvivid_upload_setting' )[ $remote['id'] ] ),
+			'ismerge'        => '1',
+			'lock'           => '0',
+			'type'           => 'Manual',
+			'action'         => 'backup',
+		);
+		$check   = $wpvivid_plugin->check_backup_option( $options, 'Manual' );
+		if ( ( $check['result'] ?? '' ) !== 'success' ) {
+			return self::start_response(
+				array(
+					'success'      => false,
+					'schedule_set' => $schedule_set,
+					'error'        => self::short_text( (string) ( $check['error'] ?? 'Backup-Einstellungen ungültig.' ) ),
+				)
+			);
+		}
+		$ret = $wpvivid_plugin->pre_backup( $options );
+		if ( ( $ret['result'] ?? '' ) !== 'success' || empty( $ret['task_id'] ) ) {
+			return self::start_response(
+				array(
+					'success'      => false,
+					'schedule_set' => $schedule_set,
+					'error'        => self::short_text( (string) ( $ret['error'] ?? 'Backup konnte nicht angelegt werden.' ) ),
+				)
+			);
+		}
+
+		$task_id = sanitize_key( (string) $ret['task_id'] );
+		wp_schedule_single_event( time(), self::CRON_RUN_BACKUP, array( $task_id ) );
+		if ( function_exists( 'spawn_cron' ) ) {
+			spawn_cron();
+		}
+
+		return self::start_response(
+			array(
+				'success'      => true,
+				'started'      => true,
+				'task_id'      => $task_id,
+				'schedule_set' => $schedule_set,
+			)
+		);
+	}
+
+	/**
+	 * Führt das vorbereitete Backup aus (läuft im WP-Cron, nicht im REST-Aufruf).
+	 *
+	 * @param string $task_id WPvivid-Aufgabe.
+	 */
+	public static function cron_run_backup( $task_id ): void {
+		global $wpvivid_plugin;
+		if ( ! self::wpvivid_ready() || ! is_object( $wpvivid_plugin ) || ! class_exists( 'WPvivid_taskmanager' ) ) {
+			return;
+		}
+		$task_id = sanitize_key( (string) $task_id );
+		$task    = \WPvivid_taskmanager::get_task( $task_id );
+		if ( empty( $task ) || \WPvivid_taskmanager::is_tasks_backup_running() ) {
+			return;
+		}
+		try {
+			$wpvivid_plugin->update_last_backup_time( $task );
+			$wpvivid_plugin->backup( $task_id ); // Endet mit die(), wie bei WPvivids eigenem Zeitplan.
+		} catch ( \Throwable $e ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( 'MB AIO backup-start: ' . $e->getMessage() );
+		}
 	}
 
 	/* ---------------------------------------------------------------------
