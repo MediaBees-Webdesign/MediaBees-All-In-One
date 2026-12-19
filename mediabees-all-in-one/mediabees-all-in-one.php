@@ -3,7 +3,7 @@
  * Plugin Name:       MB All-In-One
  * Plugin URI:        https://mediabees.de/
  * Description:       Erweiterungen und Werkzeuge von MediaBees für diese Website. Bitte nicht deaktivieren oder löschen.
- * Version:           1.75.0
+ * Version:           1.75.1
  * Requires at least: 7.0
  * Requires PHP:      8.0
  * Author:            MediaBees
@@ -27,7 +27,7 @@ if ( defined( 'MBAIO_VERSION' ) ) {
 	return;
 }
 
-define( 'MBAIO_VERSION', '1.75.0' );
+define( 'MBAIO_VERSION', '1.75.1' );
 define( 'MBAIO_FILE', __FILE__ );
 define( 'MBAIO_PATH', plugin_dir_path( __FILE__ ) );
 define( 'MBAIO_URL', plugin_dir_url( __FILE__ ) );

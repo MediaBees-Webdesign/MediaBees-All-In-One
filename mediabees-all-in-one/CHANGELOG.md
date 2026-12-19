@@ -14,6 +14,12 @@ Bei jeder neuen Version anpassen:
 4. `Stable tag:` in `readme.txt` + Eintrag in dieser Datei
 5. Veröffentlichen: auf GitHub (`MediaBees-Webdesign/MediaBees-All-In-One`) unter *Releases → Draft a new release* den Tag `vX.Y.Z` anlegen, den Eintrag aus dieser Datei als Text einfügen und die ZIP `mediabees-all-in-one-X.Y.Z.zip` (Ordner `mediabees-all-in-one/` darin) anhängen, dann *Publish release*. Ab dann bieten alle Websites das Update an.
 
+## [1.75.1] – 2026-12-19
+
+### Backup jetzt starten: neue WPvivid-Engine
+- Fix: Das Backup aus 1.75.0 brach auf Websites mit aktuellem WPvivid (0.9.140) sofort ab („usort(): Argument #1 must be of type array, null given“ in `class-wpvivid-compress-default.php`), weil es WPvivids alte Backup-Engine benutzte. Aufgaben werden jetzt mit der neuen Engine (`WPvivid_Backup_Task_2`, `backup2`) angelegt und im WP-Cron wie bei WPvivids Oberfläche ausgeführt (Dateien und Datenbank packen, dann zur Storage Box hochladen). Fehlt die neue Engine (ältere WPvivid-Versionen), bleibt der alte Weg als Rückfall.
+- Connector-Version 1.12.1.
+
 ## [1.75.0] – 2026-12-18
 
 ### Backup jetzt starten (Connector)

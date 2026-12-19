@@ -37,7 +37,7 @@ final class Rest_Api {
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		// Startet ein vorbereitetes WPvivid-Backup im Hintergrund (siehe start_backup()).
-		add_action( self::CRON_RUN_BACKUP, array( self::class, 'cron_run_backup' ) );
+		add_action( self::CRON_RUN_BACKUP, array( self::class, 'cron_run_backup' ), 10, 2 );
 		// Viele Websites sperren die REST-API für nicht angemeldete Besucher. Für den eigenen
 		// Namespace wird die Sperre aufgehoben – aber nur mit gültigem Token.
 		add_filter( 'rest_authentication_errors', array( self::class, 'allow_own_namespace' ), PHP_INT_MAX );
@@ -1215,17 +1215,23 @@ final class Rest_Api {
 			'type'           => 'Manual',
 			'action'         => 'backup',
 		);
-		$check   = $wpvivid_plugin->check_backup_option( $options, 'Manual' );
-		if ( ( $check['result'] ?? '' ) !== 'success' ) {
-			return self::start_response(
-				array(
-					'success'      => false,
-					'schedule_set' => $schedule_set,
-					'error'        => self::short_text( (string) ( $check['error'] ?? 'Backup-Einstellungen ungültig.' ) ),
-				)
-			);
+		$engine = self::wpvivid_new_engine() ? '2' : '1';
+		if ( '2' === $engine ) {
+			// Neue Backup-Engine (WPvivid 0.9.1xx): so legt auch WPvivids Oberfläche Aufgaben an.
+			$ret = ( new \WPvivid_Backup_Task_2() )->new_backup_task( $options, $wpvivid_plugin->backup2->get_backup_settings( $options ) );
+		} else {
+			$check = $wpvivid_plugin->check_backup_option( $options, 'Manual' );
+			if ( ( $check['result'] ?? '' ) !== 'success' ) {
+				return self::start_response(
+					array(
+						'success'      => false,
+						'schedule_set' => $schedule_set,
+						'error'        => self::short_text( (string) ( $check['error'] ?? 'Backup-Einstellungen ungültig.' ) ),
+					)
+				);
+			}
+			$ret = $wpvivid_plugin->pre_backup( $options );
 		}
-		$ret = $wpvivid_plugin->pre_backup( $options );
 		if ( ( $ret['result'] ?? '' ) !== 'success' || empty( $ret['task_id'] ) ) {
 			return self::start_response(
 				array(
@@ -1237,7 +1243,7 @@ final class Rest_Api {
 		}
 
 		$task_id = sanitize_key( (string) $ret['task_id'] );
-		wp_schedule_single_event( time(), self::CRON_RUN_BACKUP, array( $task_id ) );
+		wp_schedule_single_event( time(), self::CRON_RUN_BACKUP, array( $task_id, $engine ) );
 		if ( function_exists( 'spawn_cron' ) ) {
 			spawn_cron();
 		}
@@ -1247,33 +1253,107 @@ final class Rest_Api {
 				'success'      => true,
 				'started'      => true,
 				'task_id'      => $task_id,
+				'engine'       => $engine,
 				'schedule_set' => $schedule_set,
 			)
 		);
 	}
 
 	/**
+	 * Gibt es WPvivids neue Backup-Engine (Backup2 + Task_2)? Sie wird seit 0.9.1xx von der Oberfläche benutzt.
+	 */
+	private static function wpvivid_new_engine(): bool {
+		global $wpvivid_plugin;
+		return is_object( $wpvivid_plugin )
+			&& isset( $wpvivid_plugin->backup2 )
+			&& is_object( $wpvivid_plugin->backup2 )
+			&& class_exists( 'WPvivid_Backup_Task_2' )
+			&& method_exists( $wpvivid_plugin->backup2, 'backup' )
+			&& method_exists( $wpvivid_plugin->backup2, 'upload' );
+	}
+
+	/**
 	 * Führt das vorbereitete Backup aus (läuft im WP-Cron, nicht im REST-Aufruf).
 	 *
 	 * @param string $task_id WPvivid-Aufgabe.
+	 * @param string $engine  '2' = neue Engine, sonst alte (Aufgaben aus 1.75.0 haben kein zweites Argument).
 	 */
-	public static function cron_run_backup( $task_id ): void {
+	public static function cron_run_backup( $task_id, $engine = '1' ): void {
 		global $wpvivid_plugin;
 		if ( ! self::wpvivid_ready() || ! is_object( $wpvivid_plugin ) || ! class_exists( 'WPvivid_taskmanager' ) ) {
 			return;
 		}
 		$task_id = sanitize_key( (string) $task_id );
 		$task    = \WPvivid_taskmanager::get_task( $task_id );
-		if ( empty( $task ) || \WPvivid_taskmanager::is_tasks_backup_running() ) {
+		if ( empty( $task ) ) {
 			return;
 		}
 		try {
+			if ( '2' === (string) $engine && self::wpvivid_new_engine() ) {
+				self::run_backup_new_engine( $task_id );
+				return;
+			}
+			if ( \WPvivid_taskmanager::is_tasks_backup_running() ) {
+				return;
+			}
 			$wpvivid_plugin->update_last_backup_time( $task );
 			$wpvivid_plugin->backup( $task_id ); // Endet mit die(), wie bei WPvivids eigenem Zeitplan.
 		} catch ( \Throwable $e ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			error_log( 'MB AIO backup-start: ' . $e->getMessage() );
 		}
+	}
+
+	/**
+	 * Backup mit WPvivids neuer Engine ausführen (Ablauf wie WPvivids Oberfläche und Zeitplan:
+	 * Dateien und Datenbank packen, danach zum Remote-Speicher hochladen).
+	 *
+	 * @param string $task_id WPvivid-Aufgabe.
+	 */
+	private static function run_backup_new_engine( string $task_id ): void {
+		global $wpvivid_plugin;
+		$b2 = $wpvivid_plugin->backup2;
+		if ( $b2->is_tasks_backup_running( $task_id ) ) {
+			return;
+		}
+		$b2->update_backup_task_status( $task_id, true, 'running' );
+		$wpvivid_plugin->flush( $task_id, true );
+		$b2->add_monitor_event( $task_id );
+		$b2->task = new \WPvivid_Backup_Task_2( $task_id );
+		$b2->task->set_memory_limit();
+		$b2->task->set_time_limit();
+
+		$wpvivid_plugin->wpvivid_log->OpenLogFile( $b2->task->task['options']['log_file_name'] );
+		$wpvivid_plugin->wpvivid_log->WriteLog( 'Start backing up.', 'notice' );
+		$wpvivid_plugin->wpvivid_log->WriteLogHander();
+
+		if ( ! $b2->task->is_backup_finished() ) {
+			$ret = $b2->backup();
+			$b2->task->clear_cache();
+			if ( 'success' !== ( $ret['result'] ?? '' ) ) {
+				$wpvivid_plugin->wpvivid_log->WriteLog( 'Backup the file ends with an error ' . ( $ret['error'] ?? '' ), 'error' );
+				$b2->task->update_backup_task_status( false, 'error', false, false, $ret['error'] ?? '' );
+				do_action( 'wpvivid_handle_backup_2_failed', $task_id );
+				$b2->clear_monitor_schedule( $task_id );
+				return;
+			}
+		}
+
+		if ( $b2->task->need_upload() ) {
+			$ret = $b2->upload( $task_id );
+			if ( defined( 'WPVIVID_SUCCESS' ) && WPVIVID_SUCCESS === ( $ret['result'] ?? '' ) ) {
+				do_action( 'wpvivid_handle_backup_2_succeed', $task_id );
+				$b2->update_backup_task_status( $task_id, false, 'completed' );
+			} else {
+				$wpvivid_plugin->wpvivid_log->WriteLog( 'Uploading the file ends with an error ' . ( $ret['error'] ?? '' ), 'error' );
+				do_action( 'wpvivid_handle_backup_2_failed', $task_id );
+			}
+		} else {
+			$wpvivid_plugin->wpvivid_log->WriteLog( 'Backup completed.', 'notice' );
+			do_action( 'wpvivid_handle_backup_2_succeed', $task_id );
+			$b2->update_backup_task_status( $task_id, false, 'completed' );
+		}
+		$b2->clear_monitor_schedule( $task_id );
 	}
 
 	/* ---------------------------------------------------------------------

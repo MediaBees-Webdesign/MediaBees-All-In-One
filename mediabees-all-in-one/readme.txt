@@ -4,7 +4,7 @@ Tags: seo, llms.txt, meta description, elementor
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.75.0
+Stable tag: 1.75.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -54,6 +54,9 @@ Neue ZIP genauso hochladen und „Aktuelle Version durch hochgeladene Version er
 * Lenis von darkroom.engineering – MIT-Lizenz (modules/smooth-scroll/assets/LICENSE-lenis.txt), https://github.com/darkroomengineering/lenis
 
 == Changelog ==
+
+= 1.75.1 =
+* Connector: „Backup jetzt starten“ nutzt jetzt WPvivids neue Backup-Engine. In 1.75.0 brach das Backup auf Seiten mit aktuellem WPvivid sofort ab.
 
 = 1.75.0 =
 * Connector: neuer Endpunkt „backup-start“ – das Cockpit startet ein WPvivid-Backup (Dateien + Datenbank) sofort, nur auf den Speicher „MediaBees Storage Box“, ohne WPvivids Admin-Oberfläche. Optional schaltet es dabei den Zeitplan wöchentlich ein. GET liefert Zeitplan und Stand des letzten Backups.
