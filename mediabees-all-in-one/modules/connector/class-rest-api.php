@@ -1070,6 +1070,97 @@ final class Rest_Api {
 		return function_exists( 'mb_substr' ) ? mb_substr( $text, 0, 300 ) : substr( $text, 0, 300 );
 	}
 
+
+	/**
+	 * WPvivid-Zeitplan selbst festschreiben (1.77.1): Ziel nur Speicher, Startzeit vom Cockpit.
+	 *
+	 * WPvivid setzt die Startzeit immer auf Montag 00:00 (plus Zufall), dann feuern alle Seiten
+	 * gleichzeitig. Das Cockpit schickt je Seite einen eigenen Zeitpunkt (start_at, Unix-Zeit des
+	 * naechsten Laufs). Die Option wird geprueft, nachdem sie gespeichert ist (direkt aus der
+	 * Datenbank), und der Cron-Eintrag mit Fehlermeldung angelegt.
+	 *
+	 * @param string $freq     WPvivid-Rhythmus.
+	 * @param int    $start_at Unix-Zeit des naechsten Laufs (0 = WPvivids Standard lassen).
+	 * @return array{ok:bool, error:?string}
+	 */
+	private static function apply_schedule( string $freq, int $start_at ): array {
+		global $wpdb;
+		$hook  = defined( 'WPVIVID_MAIN_SCHEDULE_EVENT' ) ? WPVIVID_MAIN_SCHEDULE_EVENT : 'wpvivid_main_schedule_event';
+		$sched = get_option( 'wpvivid_schedule_setting', array() );
+		$sched = is_array( $sched ) ? $sched : array();
+		if ( $start_at < time() + 60 ) {
+			$start_at = ! empty( $sched['start_time'] ) && (int) $sched['start_time'] > time() ? (int) $sched['start_time'] : time() + HOUR_IN_SECONDS;
+		}
+		$sched['enable']                 = 1;
+		$sched['type']                   = $freq;
+		$sched['event']                  = $hook;
+		$sched['start_time']             = $start_at;
+		$sched['backup']                 = is_array( $sched['backup'] ?? null ) ? $sched['backup'] : array();
+		$sched['backup']['backup_files'] = 'files+db';
+		$sched['backup']['local']        = 0;
+		$sched['backup']['remote']       = 1;
+		$sched['backup']['ismerge']      = 1;
+		$sched['backup']['lock']         = 0;
+
+		update_option( 'wpvivid_schedule_setting', $sched, 'no' );
+		wp_cache_delete( 'wpvivid_schedule_setting', 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
+		$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'wpvivid_schedule_setting' ) );
+		$stored = is_string( $raw ) ? maybe_unserialize( $raw ) : null;
+		if ( ! is_array( $stored ) || empty( $stored['backup']['remote'] ) || (int) ( $stored['start_time'] ?? 0 ) !== $start_at ) {
+			$err = $wpdb->last_error ? $wpdb->last_error : 'Option wpvivid_schedule_setting wurde nicht gespeichert';
+			return array( 'ok' => false, 'error' => self::short_text( 'Zeitplan nicht gespeichert: ' . $err ) );
+		}
+
+		wp_clear_scheduled_hook( $hook );
+		$r = wp_schedule_event( $start_at, $freq, $hook, array(), true );
+		if ( is_wp_error( $r ) ) {
+			return array( 'ok' => false, 'error' => self::short_text( 'Cron: ' . $r->get_error_message() ) );
+		}
+		if ( ! $r ) {
+			return array( 'ok' => false, 'error' => 'Cron-Eintrag liess sich nicht anlegen.' );
+		}
+		$next = wp_next_scheduled( $hook );
+		if ( (int) $next !== $start_at ) {
+			return array( 'ok' => false, 'error' => 'Cron-Eintrag steht auf ' . ( $next ? gmdate( 'c', (int) $next ) : 'nichts' ) . ' statt ' . gmdate( 'c', $start_at ) . '.' );
+		}
+		return array( 'ok' => true, 'error' => null );
+	}
+
+	/**
+	 * Diagnose fuer das Cockpit: was steht wirklich in der Datenbank (ohne Cache)?
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function backup_diag(): array {
+		global $wpdb;
+		$read = static function ( string $name ) use ( $wpdb ) {
+			$raw = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+			return is_string( $raw ) ? maybe_unserialize( $raw ) : null;
+		};
+		$upload  = $read( 'wpvivid_upload_setting' );
+		$names   = array();
+		foreach ( (array) $upload as $id => $r ) {
+			if ( is_array( $r ) && isset( $r['name'] ) ) {
+				$names[] = $r['name'] . ' (' . ( $r['type'] ?? '?' ) . ')';
+			}
+		}
+		$sched   = $read( 'wpvivid_schedule_setting' );
+		$history = $read( 'wpvivid_user_history' );
+		$hook    = defined( 'WPVIVID_MAIN_SCHEDULE_EVENT' ) ? WPVIVID_MAIN_SCHEDULE_EVENT : 'wpvivid_main_schedule_event';
+		$next    = wp_next_scheduled( $hook );
+		return array(
+			'object_cache'    => (bool) wp_using_ext_object_cache(),
+			'wp_cron_off'     => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
+			'db_remotes'      => $names,
+			'db_selected'     => is_array( $history ) ? ( $history['remote_selected'] ?? null ) : null,
+			'db_sched_remote' => is_array( $sched ) ? ! empty( $sched['backup']['remote'] ) : null,
+			'db_sched_start'  => is_array( $sched ) && ! empty( $sched['start_time'] ) ? gmdate( 'c', (int) $sched['start_time'] ) : null,
+			'cron_next'       => $next ? gmdate( 'c', (int) $next ) : null,
+			'cron_schedule'   => wp_get_schedule( $hook ),
+		);
+	}
+
 	/**
 	 * Antwort für /backup-start: Zeitplan, Speicher und letztes Backup.
 	 *
@@ -1086,6 +1177,7 @@ final class Rest_Api {
 					'remote'          => $remote,
 					'schedule'        => self::schedule_state(),
 					'task'            => self::latest_backup_task(),
+					'diag'            => self::backup_diag(),
 				),
 				$extra
 			),
@@ -1173,6 +1265,7 @@ final class Rest_Api {
 		\WPvivid_Setting::update_user_history( 'remote_selected', array( $remote['id'] ) );
 
 		$schedule_set = null;
+		$schedule_err = null;
 		if ( ! empty( $body['set_schedule'] ) ) {
 			$freq = self::text( $body['frequency'] ?? 'wpvivid_weekly' );
 			if ( ! in_array( $freq, array( 'wpvivid_12hours', 'wpvivid_daily', 'wpvivid_weekly', 'wpvivid_fortnightly', 'wpvivid_monthly' ), true ) ) {
@@ -1188,10 +1281,14 @@ final class Rest_Api {
 				)
 			);
 			$schedule_set = is_array( $res ) && 'success' === ( $res['result'] ?? '' );
+			$start_at     = isset( $body['start_at'] ) ? (int) $body['start_at'] : 0;
+			$own          = self::apply_schedule( $freq, $start_at );
+			$schedule_set = $own['ok'];
+			$schedule_err = $own['error'];
 		}
 
 		if ( isset( $body['start'] ) && ! $body['start'] ) {
-			return self::start_response( array( 'schedule_set' => $schedule_set ) );
+			return self::start_response( array( 'schedule_set' => $schedule_set, 'schedule_error' => $schedule_err ) );
 		}
 
 		if ( \WPvivid_taskmanager::is_tasks_backup_running() ) {
@@ -1200,6 +1297,7 @@ final class Rest_Api {
 					'success'      => false,
 					'already'      => true,
 					'schedule_set' => $schedule_set,
+					'schedule_error' => $schedule_err,
 					'error'        => 'Auf dieser Website läuft schon ein Backup.',
 				)
 			);
@@ -1226,6 +1324,7 @@ final class Rest_Api {
 					array(
 						'success'      => false,
 						'schedule_set' => $schedule_set,
+						'schedule_error' => $schedule_err,
 						'error'        => self::short_text( (string) ( $check['error'] ?? 'Backup-Einstellungen ungültig.' ) ),
 					)
 				);
@@ -1237,6 +1336,7 @@ final class Rest_Api {
 				array(
 					'success'      => false,
 					'schedule_set' => $schedule_set,
+					'schedule_error' => $schedule_err,
 					'error'        => self::short_text( (string) ( $ret['error'] ?? 'Backup konnte nicht angelegt werden.' ) ),
 				)
 			);
@@ -1255,6 +1355,7 @@ final class Rest_Api {
 				'task_id'      => $task_id,
 				'engine'       => $engine,
 				'schedule_set' => $schedule_set,
+				'schedule_error' => $schedule_err,
 			)
 		);
 	}

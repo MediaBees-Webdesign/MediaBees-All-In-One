@@ -14,6 +14,14 @@ Bei jeder neuen Version anpassen:
 4. `Stable tag:` in `readme.txt` + Eintrag in dieser Datei
 5. Veröffentlichen: auf GitHub (`MediaBees-Webdesign/MediaBees-All-In-One`) unter *Releases → Draft a new release* den Tag `vX.Y.Z` anlegen, den Eintrag aus dieser Datei als Text einfügen und die ZIP `mediabees-all-in-one-X.Y.Z.zip` (Ordner `mediabees-all-in-one/` darin) anhängen, dann *Publish release*. Ab dann bieten alle Websites das Update an.
 
+## [1.77.1] – 2026-12-19
+
+### Backup-Zeitplan mit eigener Startzeit (Connector)
+- `/backup-start` mit `set_schedule: true` nimmt jetzt `start_at` (Unix-Zeit des nächsten Laufs). Das Cockpit verteilt die Zeiten im 10-Minuten-Takt, damit nicht alle Seiten Montag 00:00 gleichzeitig sichern. WPvivid selbst kennt in der Free-Version keine Startzeit.
+- Der Zeitplan wird vom Connector selbst geschrieben und danach direkt in der Datenbank geprüft (Option `wpvivid_schedule_setting`, Ziel nur Speicher, WP-Cron-Eintrag). Klappt etwas nicht, kommt der Grund als `schedule_error` zurück statt nur „ließ sich nicht setzen“.
+- GET/POST liefern zusätzlich `diag` (Object-Cache, WP-Cron aus, Speicher und Zeitplan laut Datenbank, nächster Cron-Lauf) zur Fehlersuche.
+- Connector-Version 1.13.1.
+
 ## [1.77.0] – 2026-12-19
 
 ### Backup jetzt starten (Connector)
