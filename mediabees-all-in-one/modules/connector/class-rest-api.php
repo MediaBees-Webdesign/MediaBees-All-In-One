@@ -1001,6 +1001,12 @@ final class Rest_Api {
 	 * @return array<string, mixed>
 	 */
 	private static function schedule_state(): array {
+		if ( self::pro_active() ) {
+			$pro = self::pro_schedule_state();
+			if ( null !== $pro ) {
+				return $pro;
+			}
+		}
 		$sched = \WPvivid_Schedule::get_schedule();
 		$sched = is_array( $sched ) ? $sched : array();
 		$back  = isset( $sched['backup'] ) && is_array( $sched['backup'] ) ? $sched['backup'] : array();
@@ -1127,6 +1133,105 @@ final class Rest_Api {
 		return array( 'ok' => true, 'error' => null );
 	}
 
+	/** Ist WPvivid Pro aktiv (eigene Zeitplaene, Free-Zeitplan wird von Pro abgeschaltet)? */
+	private static function pro_active(): bool {
+		return class_exists( 'WPvivid_Schedule_addon' ) || defined( 'WPVIVID_BACKUP_PRO_PLUGIN_DIR' );
+	}
+
+	/** Feste ID unseres Pro-Zeitplans (Praefix wie bei Pro, damit Pro ihn wie seine eigenen behandelt). */
+	const PRO_SCHEDULE_ID = 'wpvivid_schedule_event_mbaio';
+
+	/**
+	 * Wochenplan in WPvivid Pro anlegen bzw. aktualisieren: Dateien + Datenbank, nur auf den Cockpit-Speicher.
+	 * Aufbau wie WPvivid_Schedule_addon_Display::add_schedule (Option wpvivid_schedule_addon_setting,
+	 * Cron-Hook = Zeitplan-ID mit sich selbst als Argument). Wie in Pro schaltet ein aktiver Normal-Zeitplan
+	 * die inkrementellen Zeitplaene ab (Pro kennt nur das eine oder das andere).
+	 *
+	 * @return array{ok:bool, error:?string}
+	 */
+	private static function apply_pro_schedule( string $freq, int $start_at, string $remote_id ): array {
+		global $wpdb;
+		$id = self::PRO_SCHEDULE_ID;
+		if ( $start_at < time() + 60 ) {
+			$start_at = time() + HOUR_IN_SECONDS;
+		}
+		$local = ( new \DateTime( '@' . $start_at ) )->setTimezone( wp_timezone() );
+
+		$data = array(
+			'id'          => $id,
+			'status'      => 'Active',
+			'type'        => $freq,
+			'week'        => strtolower( $local->format( 'D' ) ),
+			'day'         => $local->format( 'd' ),
+			'current_day' => $local->format( 'H:i' ),
+			'start_time'  => $start_at,
+			'backup'      => array(
+				'backup_files' => 'files+db',
+				'local'        => 0,
+				'remote'       => 1,
+				'remote_id'    => $remote_id,
+				'ismerge'      => 1,
+				'lock'         => 0,
+			),
+		);
+
+		$all = get_option( 'wpvivid_schedule_addon_setting', array() );
+		$all = is_array( $all ) ? $all : array();
+		$all[ $id ] = array_merge( is_array( $all[ $id ] ?? null ) ? $all[ $id ] : array(), $data );
+		update_option( 'wpvivid_schedule_addon_setting', $all, 'no' );
+		wp_cache_delete( 'wpvivid_schedule_addon_setting', 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
+
+		$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'wpvivid_schedule_addon_setting' ) );
+		$stored = is_string( $raw ) ? maybe_unserialize( $raw ) : null;
+		if ( ! is_array( $stored ) || empty( $stored[ $id ]['backup']['remote'] ) || (int) ( $stored[ $id ]['start_time'] ?? 0 ) !== $start_at ) {
+			$err = $wpdb->last_error ? $wpdb->last_error : 'Option wpvivid_schedule_addon_setting wurde nicht gespeichert';
+			return array( 'ok' => false, 'error' => self::short_text( 'Pro-Zeitplan nicht gespeichert: ' . $err ) );
+		}
+
+		// Inkrementelle Zeitplaene abschalten (wie Pro beim Aktivieren eines normalen Zeitplans).
+		foreach ( (array) _get_cron_array() as $hooks ) {
+			foreach ( (array) $hooks as $hook_name => $events ) {
+				if ( preg_match( '#^wpvivid_incremental_#', (string) $hook_name ) ) {
+					foreach ( (array) $events as $ev ) {
+						wp_clear_scheduled_hook( $hook_name, (array) ( $ev['args'] ?? array() ) );
+					}
+				}
+			}
+		}
+		update_option( 'wpvivid_enable_incremental_schedules', false, 'no' );
+
+		wp_clear_scheduled_hook( $id, array( $id ) );
+		$r = wp_schedule_event( $start_at, $freq, $id, array( $id ), true );
+		if ( is_wp_error( $r ) ) {
+			return array( 'ok' => false, 'error' => self::short_text( 'Cron (Pro): ' . $r->get_error_message() ) );
+		}
+		if ( (int) wp_next_scheduled( $id, array( $id ) ) !== $start_at ) {
+			return array( 'ok' => false, 'error' => 'Cron-Eintrag fuer den Pro-Zeitplan fehlt.' );
+		}
+		return array( 'ok' => true, 'error' => null );
+	}
+
+	/** Stand unseres Pro-Zeitplans im selben Format wie schedule_state(). */
+	private static function pro_schedule_state(): ?array {
+		$all = get_option( 'wpvivid_schedule_addon_setting', array() );
+		$s   = is_array( $all ) ? ( $all[ self::PRO_SCHEDULE_ID ] ?? null ) : null;
+		if ( ! is_array( $s ) ) {
+			return null;
+		}
+		$next = wp_next_scheduled( self::PRO_SCHEDULE_ID, array( self::PRO_SCHEDULE_ID ) );
+		$back = is_array( $s['backup'] ?? null ) ? $s['backup'] : array();
+		return array(
+			'enabled'    => 'Active' === ( $s['status'] ?? '' ) && (bool) $next,
+			'recurrence' => $s['type'] ?? null,
+			'next_start' => $next ? gmdate( 'c', (int) $next ) : null,
+			'remote'     => ! empty( $back['remote'] ),
+			'local'      => ! empty( $back['local'] ),
+			'type'       => $back['backup_files'] ?? null,
+			'pro'        => true,
+		);
+	}
+
 	/**
 	 * Diagnose fuer das Cockpit: was steht wirklich in der Datenbank (ohne Cache)?
 	 *
@@ -1158,6 +1263,9 @@ final class Rest_Api {
 			'db_sched_start'  => is_array( $sched ) && ! empty( $sched['start_time'] ) ? gmdate( 'c', (int) $sched['start_time'] ) : null,
 			'cron_next'       => $next ? gmdate( 'c', (int) $next ) : null,
 			'cron_schedule'   => wp_get_schedule( $hook ),
+			'pro'             => self::pro_active(),
+			'pro_incremental' => (bool) get_option( 'wpvivid_enable_incremental_schedules', false ),
+			'pro_schedule'    => self::pro_active() ? self::pro_schedule_state() : null,
 		);
 	}
 
@@ -1282,7 +1390,9 @@ final class Rest_Api {
 			);
 			$schedule_set = is_array( $res ) && 'success' === ( $res['result'] ?? '' );
 			$start_at     = isset( $body['start_at'] ) ? (int) $body['start_at'] : 0;
-			$own          = self::apply_schedule( $freq, $start_at );
+			// Mit WPvivid Pro loescht Pro den Free-Zeitplan sofort wieder (disable_original_schedule):
+			// dort einen eigenen Pro-Zeitplan anlegen.
+			$own          = self::pro_active() ? self::apply_pro_schedule( $freq, $start_at, $remote['id'] ) : self::apply_schedule( $freq, $start_at );
 			$schedule_set = $own['ok'];
 			$schedule_err = $own['error'];
 		}
