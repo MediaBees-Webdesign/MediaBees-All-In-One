@@ -18,6 +18,7 @@ Bei jeder neuen Version anpassen:
 
 ### Backup-Zeitplan auch mit WPvivid Pro (Connector)
 - Mit WPvivid Pro schaltet Pro den Free-Zeitplan sofort wieder ab. `/backup-start` mit `set_schedule` legt dort jetzt einen eigenen Pro-Zeitplan an (ID `wpvivid_schedule_event_mbaio`, Dateien + Datenbank, nur auf den Cockpit-Speicher, Startzeit vom Cockpit) und prüft ihn in der Datenbank und im WP-Cron.
+- Gibt es in Pro schon einen aktiven Plan „Dateien + Datenbank“ auf einen Speicher, gilt dieser; ein eigener Plan wird dann nicht angelegt bzw. wieder entfernt.
 - Wie in WPvivid Pro selbst schaltet ein aktiver Normal-Zeitplan die inkrementellen Zeitpläne ab (Pro kennt nur das eine oder das andere).
 - Stand und `diag` melden auf Pro-Seiten den Pro-Zeitplan (`pro`, `pro_incremental`, `pro_schedule`).
 - Connector-Version 1.13.2.

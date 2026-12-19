@@ -1157,6 +1157,25 @@ final class Rest_Api {
 		}
 		$local = ( new \DateTime( '@' . $start_at ) )->setTimezone( wp_timezone() );
 
+		// Hat jemand in Pro schon einen aktiven Plan Dateien + Datenbank auf einen Speicher angelegt, gilt der.
+		// Unser eigener Plan wuerde nur doppelt sichern und wird dann entfernt.
+		$all = get_option( 'wpvivid_schedule_addon_setting', array() );
+		$all = is_array( $all ) ? $all : array();
+		foreach ( $all as $sid => $sch ) {
+			if ( $sid === $id || ! is_array( $sch ) || 'Active' !== ( $sch['status'] ?? '' ) ) {
+				continue;
+			}
+			$b = is_array( $sch['backup'] ?? null ) ? $sch['backup'] : array();
+			if ( ! empty( $b['remote'] ) && 'files+db' === ( $b['backup_files'] ?? '' ) && wp_next_scheduled( (string) $sid, array( (string) $sid ) ) ) {
+				if ( isset( $all[ $id ] ) ) {
+					unset( $all[ $id ] );
+					update_option( 'wpvivid_schedule_addon_setting', $all, 'no' );
+					wp_clear_scheduled_hook( $id, array( $id ) );
+				}
+				return array( 'ok' => true, 'error' => null, 'existing' => (string) $sid );
+			}
+		}
+
 		$data = array(
 			'id'          => $id,
 			'status'      => 'Active',
@@ -1175,8 +1194,6 @@ final class Rest_Api {
 			),
 		);
 
-		$all = get_option( 'wpvivid_schedule_addon_setting', array() );
-		$all = is_array( $all ) ? $all : array();
 		$all[ $id ] = array_merge( is_array( $all[ $id ] ?? null ) ? $all[ $id ] : array(), $data );
 		update_option( 'wpvivid_schedule_addon_setting', $all, 'no' );
 		wp_cache_delete( 'wpvivid_schedule_addon_setting', 'options' );
@@ -1215,11 +1232,24 @@ final class Rest_Api {
 	/** Stand unseres Pro-Zeitplans im selben Format wie schedule_state(). */
 	private static function pro_schedule_state(): ?array {
 		$all = get_option( 'wpvivid_schedule_addon_setting', array() );
-		$s   = is_array( $all ) ? ( $all[ self::PRO_SCHEDULE_ID ] ?? null ) : null;
+		$all = is_array( $all ) ? $all : array();
+		$sid = isset( $all[ self::PRO_SCHEDULE_ID ] ) ? self::PRO_SCHEDULE_ID : null;
+		if ( null === $sid ) {
+			// sonst den naechsten aktiven Pro-Plan mit Speicher-Ziel melden
+			$best = null;
+			foreach ( $all as $k => $sch ) {
+				$n = is_array( $sch ) && 'Active' === ( $sch['status'] ?? '' ) && ! empty( $sch['backup']['remote'] ) ? wp_next_scheduled( (string) $k, array( (string) $k ) ) : false;
+				if ( $n && ( null === $best || $n < $best ) ) {
+					$best = $n;
+					$sid  = (string) $k;
+				}
+			}
+		}
+		$s = null !== $sid ? ( $all[ $sid ] ?? null ) : null;
 		if ( ! is_array( $s ) ) {
 			return null;
 		}
-		$next = wp_next_scheduled( self::PRO_SCHEDULE_ID, array( self::PRO_SCHEDULE_ID ) );
+		$next = wp_next_scheduled( $sid, array( $sid ) );
 		$back = is_array( $s['backup'] ?? null ) ? $s['backup'] : array();
 		return array(
 			'enabled'    => 'Active' === ( $s['status'] ?? '' ) && (bool) $next,
