@@ -73,5 +73,6 @@ final class Uninstaller {
 		delete_site_transient( 'mbaio_update_release' );
 		delete_transient( 'mbaio_ov_problems' );
 		delete_transient( 'mbaio_debuglog_public' );
+		delete_transient( 'mbaio_ssl_info' );
 	}
 }

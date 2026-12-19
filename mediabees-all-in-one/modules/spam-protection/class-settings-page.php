@@ -417,6 +417,20 @@ final class Settings_Page {
 				</div>
 			<?php Admin_Ui::card_end(); ?>
 
+			<?php Admin_Ui::card_start( 'mbaio-sp-emails', __( 'E-Mail-Adressen', 'mediabees-all-in-one' ), __( 'Schützt die E-Mail-Adressen auf der Website vor einfachen Sammel-Bots, die Spam-Listen anlegen.', 'mediabees-all-in-one' ) ); ?>
+				<?php
+				Admin_Ui::toggle(
+					array(
+						'id'          => 'mbaio-sp-obfuscate',
+						'name'        => $o . '[obfuscate_emails]',
+						'label'       => __( 'E-Mail-Adressen verschleiern', 'mediabees-all-in-one' ),
+						'description' => __( 'E-Mail-Adressen und E-Mail-Links im Seiteninhalt werden im Quelltext unkenntlich gemacht (HTML-Zeichencodes). Besucher und Screenreader sehen und nutzen sie ganz normal, Links bleiben anklickbar. Ohne JavaScript, ohne Bilder. Formulare, Schema-Daten und Telefonnummern bleiben unverändert. Hilft gegen einfache Bots, nicht gegen jeden.', 'mediabees-all-in-one' ),
+						'checked'     => $s['obfuscate_emails'],
+					)
+				);
+				?>
+			<?php Admin_Ui::card_end(); ?>
+
 			<?php Admin_Ui::card_start( 'mbaio-sp-general', __( 'Allgemein', 'mediabees-all-in-one' ) ); ?>
 				<?php
 				Admin_Ui::toggle(

@@ -86,6 +86,7 @@ final class Go_Live {
 			'llms'       => array( __( 'llms.txt im SEO-Modul aktivieren', 'mediabees-all-in-one' ), 'llms', 'seo' ),
 			'fonts'      => array( __( 'Schriftarten lokal einbinden', 'mediabees-all-in-one' ), 'fonts', 'design' ),
 			'selection'  => array( __( 'Markierungsfarbe an CI anpassen (Customizer CSS)', 'mediabees-all-in-one' ), 'selection', 'design' ),
+			'error404'   => array( __( 'Eigene 404-Seite angelegt (Elementor)', 'mediabees-all-in-one' ), 'error404', 'design' ),
 			'responsive' => array( __( 'Responsive Check', 'mediabees-all-in-one' ), '', 'design' ),
 			'form'       => array( __( 'Kontaktformular: Empfänger-E-Mail checken, Formular umbenennen, Spamschutz aktivieren', 'mediabees-all-in-one' ), 'spam', 'forms' ),
 			'statistics' => array( __( 'Statistik aktivieren', 'mediabees-all-in-one' ), 'statistics', 'mbaio' ),

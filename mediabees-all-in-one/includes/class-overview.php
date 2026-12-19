@@ -33,7 +33,7 @@ final class Overview {
 	/**
 	 * Zeilen, die rot („Problem“) werden können – nur sie zählen für die Leiste.
 	 */
-	private const CRITICAL = array( 'noindex', 'linkcheck', 'robots', 'imprint', 'privacy', 'backup', 'php', 'debug' );
+	private const CRITICAL = array( 'noindex', 'linkcheck', 'robots', 'imprint', 'privacy', 'backup', 'php', 'debug', 'ssl' );
 
 	/**
 	 * Hooks registrieren.
@@ -50,8 +50,8 @@ final class Overview {
 	 */
 	public static function groups(): array {
 		return array(
-			'seo'      => array( __( 'SEO & Inhalte', 'mediabees-all-in-one' ), 'dashicons-search', array( 'noindex', 'seodata', 'ogimage', 'orglogo', 'linkcheck', 'semantics', 'alt', 'media', 'robots', 'aibots', 'llms' ) ),
-			'security' => array( __( 'Sicherheit & Schutz', 'mediabees-all-in-one' ), 'dashicons-shield', array( 'headers', 'login', 'spam', 'agency', 'backup', 'updates', 'themes', 'plugins', 'activity', 'debug' ) ),
+			'seo'      => array( __( 'SEO & Inhalte', 'mediabees-all-in-one' ), 'dashicons-search', array( 'noindex', 'error404', 'seodata', 'ogimage', 'orglogo', 'linkcheck', 'semantics', 'alt', 'media', 'robots', 'aibots', 'llms' ) ),
+			'security' => array( __( 'Sicherheit & Schutz', 'mediabees-all-in-one' ), 'dashicons-shield', array( 'ssl', 'headers', 'login', 'spam', 'agency', 'backup', 'updates', 'themes', 'plugins', 'activity', 'debug' ) ),
 			'tech'     => array( __( 'Recht & Technik', 'mediabees-all-in-one' ), 'dashicons-admin-tools', array( 'imprint', 'privacy', 'privacytext', 'fonts', 'licenses', 'smtp', 'connector', 'database', 'php' ) ),
 		);
 	}
@@ -186,6 +186,7 @@ final class Overview {
 	private static function names(): array {
 		return array(
 			'noindex'   => __( 'Sichtbar für Suchmaschinen', 'mediabees-all-in-one' ),
+			'error404'  => __( '404-Seite', 'mediabees-all-in-one' ),
 			'seodata'   => __( 'SEO-Daten der Seiten', 'mediabees-all-in-one' ),
 			'ogimage'   => __( 'Social-Media-Standardbild', 'mediabees-all-in-one' ),
 			'orglogo'   => __( 'Logo für Google', 'mediabees-all-in-one' ),
@@ -196,6 +197,7 @@ final class Overview {
 			'robots'    => __( 'robots.txt', 'mediabees-all-in-one' ),
 			'aibots'    => __( 'KI-Crawler', 'mediabees-all-in-one' ),
 			'llms'      => __( 'llms.txt', 'mediabees-all-in-one' ),
+			'ssl'       => __( 'SSL-Zertifikat', 'mediabees-all-in-one' ),
 			'headers'   => __( 'Sicherheits-Header', 'mediabees-all-in-one' ),
 			'login'     => __( 'Login-Schutz', 'mediabees-all-in-one' ),
 			'spam'      => __( 'Spamschutz', 'mediabees-all-in-one' ),
@@ -295,6 +297,17 @@ final class Overview {
 	 */
 	private static function row_noindex(): array {
 		return self::from_check( 'noindex', 'noindex', 'bad' );
+	}
+
+	/**
+	 * Eigene 404-Seite (Elementor Theme Builder). Ohne Elementor Pro grau, sonst höchstens gelb.
+	 */
+	private static function row_error404(): array {
+		$row = self::from_check( 'error404', 'error404' );
+		if ( 'info' === $row['state'] ) {
+			$row['state'] = 'off';
+		}
+		return $row;
 	}
 
 	/**
@@ -662,6 +675,33 @@ final class Overview {
 	}
 
 	/**
+	 * SSL-Zertifikat der eigenen Domain.
+	 */
+	private static function row_ssl(): array {
+		$info  = Ssl_Info::get();
+		$date  = static fn( int $ts ): string => (string) wp_date( 'd.m.Y', $ts );
+		$extra = '' !== $info['issuer'] ? ' · ' . $info['issuer'] : '';
+		switch ( $info['status'] ) {
+			case 'ok':
+				/* translators: 1: Datum, 2: Tage */
+				return self::row( 'ok', 'ssl', sprintf( _n( 'Gültig bis %1$s (noch %2$d Tag)', 'Gültig bis %1$s (noch %2$d Tage)', $info['days'], 'mediabees-all-in-one' ), $date( $info['expires'] ), $info['days'] ) . $extra );
+			case 'expiring':
+				/* translators: 1: Datum, 2: Tage */
+				$text = sprintf( _n( 'Läuft am %1$s ab (in %2$d Tag). Meist verlängert der Hoster es automatisch – bitte prüfen.', 'Läuft am %1$s ab (in %2$d Tagen). Meist verlängert der Hoster es automatisch – bitte prüfen.', $info['days'], 'mediabees-all-in-one' ), $date( $info['expires'] ), $info['days'] );
+				return self::row( 'warn', 'ssl', $text . $extra );
+			case 'expired':
+				/* translators: %s: Datum */
+				return self::row( 'bad', 'ssl', sprintf( __( 'Abgelaufen seit %s – Besucher sehen eine Sicherheitswarnung. Beim Hoster erneuern.', 'mediabees-all-in-one' ), $date( $info['expires'] ) ) . $extra );
+			case 'invalid':
+				return self::row( 'bad', 'ssl', __( 'Ungültig – das Zertifikat passt nicht zur Domain oder ist nicht vertrauenswürdig. Besucher sehen eine Sicherheitswarnung.', 'mediabees-all-in-one' ) . ( '' !== $info['error'] ? ' (' . $info['error'] . ')' : '' ) );
+			case 'nohttps':
+				return self::row( 'warn', 'ssl', __( 'Die Website läuft ohne HTTPS (Adresse beginnt mit http://).', 'mediabees-all-in-one' ), admin_url( 'options-general.php' ), __( 'Zu den Einstellungen', 'mediabees-all-in-one' ) );
+			default:
+				return self::row( 'info', 'ssl', __( 'Konnte nicht geprüft werden – der Server erreicht die eigene Domain nicht.', 'mediabees-all-in-one' ) );
+		}
+	}
+
+	/**
 	 * Aktivitätsprotokoll.
 	 */
 	private static function row_activity(): array {
@@ -805,6 +845,7 @@ final class Overview {
 		check_admin_referer( self::REFRESH_ACTION );
 		delete_transient( self::PROBLEMS_CACHE );
 		Debug_Info::forget();
+		Ssl_Info::forget();
 		if ( class_exists( Modules\Security\Security_Module::class ) ) {
 			delete_transient( Go_Live_Checks::header_cache_key( Modules\Security\Security_Module::settings() ) );
 		}

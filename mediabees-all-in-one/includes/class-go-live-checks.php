@@ -232,8 +232,9 @@ final class Go_Live_Checks {
 			// Elementor speichert Umlaute teils als \u00fc – für den Titelvergleich zurückwandeln.
 			$plain = (string) preg_replace_callback( '/\\\\u([0-9a-fA-F]{4})/', static fn( $m ) => mb_convert_encoding( pack( 'H*', $m[1] ), 'UTF-8', 'UCS-2BE' ), $haystack );
 			$plain = html_entity_decode( wp_strip_all_tags( str_replace( array( '\\/', '&nbsp;' ), array( '/', ' ' ), $plain ) ), ENT_QUOTES, 'UTF-8' );
+			$all = Privacy_Shortcode::found_in( $haystack );
 			foreach ( $sections as $id => $section ) {
-				$found = false !== stripos( $haystack, '[' . $section['shortcode'] ) || false !== mb_stripos( $plain, $section['title'] );
+				$found = $all || false !== stripos( $haystack, '[' . $section['shortcode'] ) || false !== mb_stripos( $plain, $section['title'] );
 				if ( ! $found ) {
 					$missing[ $id ] = $section;
 				}
@@ -281,12 +282,12 @@ final class Go_Live_Checks {
 			);
 		}
 		$missing = $result['missing'];
-		$codes   = implode( ', ', array_map( static fn( $s ) => '[' . $s['shortcode'] . ']', $missing ) );
+		$codes   = '[' . Privacy_Shortcode::SHORTCODE . ']';
 		$text    = 1 === count( $missing )
 			/* translators: 1: Modulname, 2: Shortcode */
 			? sprintf( __( '%1$s ist an, aber der Abschnitt fehlt in der Datenschutzerklärung. Shortcode: %2$s', 'mediabees-all-in-one' ), $labels( $missing ), $codes )
 			/* translators: 1: Modulnamen, 2: Shortcodes */
-			: sprintf( __( '%1$s sind an, aber ihre Abschnitte fehlen in der Datenschutzerklärung. Shortcodes: %2$s', 'mediabees-all-in-one' ), $labels( $missing ), $codes );
+			: sprintf( __( '%1$s sind an, aber ihre Abschnitte fehlen in der Datenschutzerklärung. Shortcode: %2$s', 'mediabees-all-in-one' ), $labels( $missing ), $codes );
 		return self::warn( $text, self::edit_url( $page ), __( 'Datenschutzseite bearbeiten', 'mediabees-all-in-one' ) );
 	}
 
@@ -763,6 +764,139 @@ final class Go_Live_Checks {
 			return self::ok( __( 'Die Elementor-Pro-Lizenz ist aktiv.', 'mediabees-all-in-one' ), $url, __( 'Lizenz', 'mediabees-all-in-one' ) );
 		}
 		return self::warn( __( 'Die Elementor-Pro-Lizenz ist nicht aktiviert.', 'mediabees-all-in-one' ), $url, __( 'Lizenz aktivieren', 'mediabees-all-in-one' ) );
+	}
+
+	/**
+	 * Vorlagentyp der Elementor-404-Seite (Theme Builder).
+	 */
+	public const ERROR_404_TYPE = 'error-404';
+
+	/**
+	 * Hat eine Elementor-Vorlage eine Anzeigebedingung?
+	 *
+	 * Elementor Pro speichert die Bedingungen am Beitrag (`_elementor_conditions`) und zusätzlich
+	 * zwischengespeichert in der Option `elementor_pro_theme_builder_conditions` (Ort → ID → Bedingungen).
+	 *
+	 * @param int                 $id    Vorlage.
+	 * @param array<mixed>|mixed  $cache Inhalt der Option.
+	 * @return string[] Bedingungen (z. B. „include/singular/not_found404“).
+	 */
+	private static function template_conditions( int $id, $cache ): array {
+		$out  = array();
+		$meta = get_post_meta( $id, '_elementor_conditions', true );
+		foreach ( (array) $meta as $condition ) {
+			if ( is_string( $condition ) && '' !== $condition ) {
+				$out[] = $condition;
+			}
+		}
+		if ( is_array( $cache ) ) {
+			foreach ( $cache as $location ) {
+				if ( is_array( $location ) && isset( $location[ $id ] ) ) {
+					foreach ( (array) $location[ $id ] as $condition ) {
+						if ( is_string( $condition ) && '' !== $condition ) {
+							$out[] = $condition;
+						}
+					}
+				}
+			}
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/**
+	 * Stand der Elementor-404-Seite.
+	 *
+	 * @return array{pro:bool, active:?\WP_Post, published:?\WP_Post, draft:?\WP_Post}
+	 *         active = veröffentlicht mit Bedingung, published = veröffentlicht ohne Bedingung, draft = nur Entwurf.
+	 */
+	public static function error404_status(): array {
+		$out = array(
+			'pro'       => defined( 'ELEMENTOR_PRO_VERSION' ),
+			'active'    => null,
+			'published' => null,
+			'draft'     => null,
+		);
+		if ( ! $out['pro'] ) {
+			return $out;
+		}
+		$cache = get_option( 'elementor_pro_theme_builder_conditions', array() );
+		$posts = get_posts(
+			array(
+				'post_type'        => 'elementor_library',
+				'post_status'      => array( 'publish', 'draft', 'pending', 'future', 'private' ),
+				'meta_key'         => '_elementor_template_type', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_query_meta_key -- Wenige Vorlagen.
+				'meta_value'       => self::ERROR_404_TYPE, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_query_meta_value
+				'numberposts'      => 50,
+				'orderby'          => 'ID',
+				'order'            => 'ASC',
+				'suppress_filters' => true,
+			)
+		);
+		foreach ( $posts as $post ) {
+			$include = array_filter( self::template_conditions( (int) $post->ID, $cache ), static fn( $c ) => 0 === strpos( $c, 'include/' ) );
+			if ( 'publish' === $post->post_status ) {
+				if ( $include ) {
+					$out['active'] = $post;
+					return $out;
+				}
+				$out['published'] = $out['published'] ?? $post;
+			} else {
+				$out['draft'] = $out['draft'] ?? $post;
+			}
+		}
+		// Auch eine andere veröffentlichte Vorlage kann per Bedingung „404-Seite“ zugewiesen sein.
+		if ( is_array( $cache ) ) {
+			foreach ( $cache as $location ) {
+				if ( ! is_array( $location ) ) {
+					continue;
+				}
+				foreach ( $location as $id => $conditions ) {
+					foreach ( (array) $conditions as $condition ) {
+						if ( is_string( $condition ) && 0 === strpos( $condition, 'include/' ) && false !== strpos( $condition, 'not_found404' ) ) {
+							$post = get_post( (int) $id );
+							if ( $post instanceof \WP_Post && 'publish' === $post->post_status && 'elementor_library' === $post->post_type ) {
+								$out['active'] = $post;
+								return $out;
+							}
+						}
+					}
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Elementor-Editor einer Vorlage.
+	 *
+	 * @param \WP_Post $post Vorlage.
+	 */
+	private static function elementor_edit_url( \WP_Post $post ): string {
+		return admin_url( 'post.php?post=' . $post->ID . '&action=elementor' );
+	}
+
+	/**
+	 * Eigene 404-Seite im Elementor Theme Builder angelegt?
+	 */
+	private static function check_error404(): array {
+		$status = self::error404_status();
+		if ( ! $status['pro'] ) {
+			return self::info( defined( 'ELEMENTOR_VERSION' ) ? __( 'Elementor Pro ist nicht aktiv – eine eigene 404-Seite gibt es nur mit dem Theme Builder.', 'mediabees-all-in-one' ) : __( 'Elementor ist nicht aktiv – bitte von Hand prüfen.', 'mediabees-all-in-one' ) );
+		}
+		$list = admin_url( 'edit.php?post_type=elementor_library&elementor_library_type=' . self::ERROR_404_TYPE );
+		if ( $status['active'] instanceof \WP_Post ) {
+			/* translators: %s: Name der Vorlage */
+			return self::ok( sprintf( __( 'Eigene 404-Seite „%s“ ist aktiv.', 'mediabees-all-in-one' ), get_the_title( $status['active'] ) ), home_url( '/mbaio-404-test-' . substr( md5( home_url() ), 0, 6 ) . '/' ), __( '404-Seite ansehen', 'mediabees-all-in-one' ) );
+		}
+		if ( $status['published'] instanceof \WP_Post ) {
+			/* translators: %s: Name der Vorlage */
+			return self::warn( sprintf( __( 'Die 404-Vorlage „%s“ hat keine Anzeigebedingung – Elementor zeigt sie deshalb nicht an. In Elementor unter „Veröffentlichen“ → „Bedingungen“ die 404-Seite zuweisen.', 'mediabees-all-in-one' ), get_the_title( $status['published'] ) ), self::elementor_edit_url( $status['published'] ), __( 'Vorlage bearbeiten', 'mediabees-all-in-one' ) );
+		}
+		if ( $status['draft'] instanceof \WP_Post ) {
+			/* translators: %s: Name der Vorlage */
+			return self::warn( sprintf( __( 'Die 404-Vorlage „%s“ ist noch nicht veröffentlicht.', 'mediabees-all-in-one' ), get_the_title( $status['draft'] ) ), self::elementor_edit_url( $status['draft'] ), __( 'Vorlage bearbeiten', 'mediabees-all-in-one' ) );
+		}
+		return self::warn( __( 'Keine 404-Vorlage im Theme Builder – Besucher sehen bei falschen Adressen die einfache 404-Seite des Themes.', 'mediabees-all-in-one' ), $list, __( 'Vorlage anlegen', 'mediabees-all-in-one' ) );
 	}
 
 	/**

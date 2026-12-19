@@ -4,7 +4,7 @@ Tags: seo, llms.txt, meta description, elementor
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.75.1
+Stable tag: 1.77.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -55,6 +55,20 @@ Neue ZIP genauso hochladen und „Aktuelle Version durch hochgeladene Version er
 
 == Changelog ==
 
+= 1.77.0 =
+* Connector: „Backup jetzt starten“ – das Cockpit startet ein WPvivid-Backup (Dateien + Datenbank) sofort, nur auf den Speicher „MediaBees Storage Box“, mit WPvivids neuer Backup-Engine, ohne WPvivids Admin-Oberfläche. Optional schaltet es den Zeitplan wöchentlich ein. GET liefert Zeitplan und Stand des letzten Backups. Baut auf 1.76.1 auf.
+
+= 1.76.1 =
+* SEO: Die automatisch erzeugte Meta-Description lässt Sätze mit E-Mail-Adressen weg (vorher stand die Adresse unverschleiert im Quelltext).
+
+= 1.76.0 =
+* Optimierungen: neue „Wartungsseite bei Updates“ – deutsche Seite im Design der Anmeldeseite statt der englischen Meldung „Briefly unavailable for scheduled maintenance“ (Datei wp-content/maintenance.php, standardmäßig an).
+
+= 1.75.0 =
+* Dashboard: neue Zeilen „404-Seite“ (eigene 404-Vorlage im Elementor Theme Builder) und „SSL-Zertifikat“ (gültig, läuft bald ab, abgelaufen). Go-Live-Checkliste: neuer Punkt „Eigene 404-Seite angelegt (Elementor)“.
+* Spamschutz: „E-Mail-Adressen verschleiern“ – E-Mail-Adressen und E-Mail-Links im Seiteninhalt sind im Quelltext unkenntlich, für Besucher unverändert. Mit diesem Update einmalig auf allen Websites eingeschaltet.
+* Datenschutz: Sammel-Shortcode [mb_datenschutz] für alle Abschnitte der eingeschalteten Module. Die einzelnen Shortcodes funktionieren weiter.
+* Connector 1.12.0 (Cockpit erkennt den WebDAV-Weg aus 1.74.0).
 = 1.75.1 =
 * Connector: „Backup jetzt starten“ nutzt jetzt WPvivids neue Backup-Engine. In 1.75.0 brach das Backup auf Seiten mit aktuellem WPvivid sofort ab.
 

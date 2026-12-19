@@ -101,6 +101,12 @@ final class Upgrader {
 			self::enable_enhancement( 'mute_update_mails' );
 		}
 
+		// 1.75.0: „E-Mail-Adressen verschleiern“ (Spamschutz) einmalig auf allen Websites einschalten
+		// (Entscheidung Pascal; das Modul Spamschutz selbst bleibt, wie es ist). Neuinstallationen: Standard aus.
+		if ( '0' !== $installed && version_compare( $installed, '1.75.0', '<' ) ) {
+			self::enable_setting( Modules\Spam_Protection\Spam_Protection_Module::SETTINGS_OPTION, 'obfuscate_emails', true );
+		}
+
 		update_option( self::OPTION, MBAIO_VERSION );
 
 		// Nach Updates können sich Rewrite-Regeln geändert haben.
@@ -120,15 +126,30 @@ final class Upgrader {
 	 * @param string $key Schlüssel in mbaio_enhancements_settings.
 	 */
 	private static function enable_enhancement( string $key ): void {
-		$settings = get_option( Modules\Enhancements\Enhancements_Module::SETTINGS_OPTION, null );
+		self::enable_setting( Modules\Enhancements\Enhancements_Module::SETTINGS_OPTION, $key );
+	}
+
+	/**
+	 * Einen Schalter in einer Modul-Option einschalten (übrige Einstellungen bleiben).
+	 *
+	 * @param string $option        Option.
+	 * @param string $key           Schlüssel.
+	 * @param bool   $create_if_new Auch anlegen, wenn die Option nie gespeichert wurde
+	 *                              (nötig, wenn der Standard „aus“ bleibt).
+	 */
+	private static function enable_setting( string $option, string $key, bool $create_if_new = false ): void {
+		$settings = get_option( $option, null );
 		if ( ! is_array( $settings ) ) {
-			return; // Nie gespeichert: der neue Standard gilt ohnehin.
+			if ( ! $create_if_new ) {
+				return; // Nie gespeichert: der neue Standard gilt ohnehin.
+			}
+			$settings = array();
 		}
 		if ( ! empty( $settings[ $key ] ) ) {
 			return;
 		}
 		$settings[ $key ] = true;
-		update_option( Modules\Enhancements\Enhancements_Module::SETTINGS_OPTION, $settings );
+		update_option( $option, $settings );
 	}
 
 	/**

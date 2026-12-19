@@ -14,20 +14,50 @@ Bei jeder neuen Version anpassen:
 4. `Stable tag:` in `readme.txt` + Eintrag in dieser Datei
 5. Veröffentlichen: auf GitHub (`MediaBees-Webdesign/MediaBees-All-In-One`) unter *Releases → Draft a new release* den Tag `vX.Y.Z` anlegen, den Eintrag aus dieser Datei als Text einfügen und die ZIP `mediabees-all-in-one-X.Y.Z.zip` (Ordner `mediabees-all-in-one/` darin) anhängen, dann *Publish release*. Ab dann bieten alle Websites das Update an.
 
-## [1.75.1] – 2026-12-19
-
-### Backup jetzt starten: neue WPvivid-Engine
-- Fix: Das Backup aus 1.75.0 brach auf Websites mit aktuellem WPvivid (0.9.140) sofort ab („usort(): Argument #1 must be of type array, null given“ in `class-wpvivid-compress-default.php`), weil es WPvivids alte Backup-Engine benutzte. Aufgaben werden jetzt mit der neuen Engine (`WPvivid_Backup_Task_2`, `backup2`) angelegt und im WP-Cron wie bei WPvivids Oberfläche ausgeführt (Dateien und Datenbank packen, dann zur Storage Box hochladen). Fehlt die neue Engine (ältere WPvivid-Versionen), bleibt der alte Weg als Rückfall.
-- Connector-Version 1.12.1.
-
-## [1.75.0] – 2026-12-18
+## [1.77.0] – 2026-12-19
 
 ### Backup jetzt starten (Connector)
 - Neuer Endpunkt `/backup-start` (gleiche Token-Prüfung wie `/backup-remote`). **POST** legt über WPvivids PHP-Klassen ein Backup (Dateien + Datenbank) an, das nur auf den Speicher „MediaBees Storage Box“ (SFTP, WebDAV oder S3) geht, und startet es per WP-Cron im Hintergrund. Die Antwort kommt sofort. WPvivids Admin-JavaScript wird nicht gebraucht.
+- Benutzt WPvivids **neue Backup-Engine** (`WPvivid_Backup_Task_2`, `backup2`, wie die Oberfläche von WPvivid 0.9.1xx). Die alte Engine bricht dort mit „usort(): … null given“ ab. Fehlt die neue Engine, bleibt die alte als Rückfall.
 - Optional `set_schedule: true` schaltet zusätzlich den WPvivid-Zeitplan ein (Standard wöchentlich, Dateien + Datenbank, nur Speicher), `frequency` wählt einen anderen Rhythmus, `start: false` setzt nur den Zeitplan.
 - **GET** liefert Zeitplan (`enabled`, `recurrence`, `next_start`, `remote`/`local`), den gefundenen Speicher und den Stand des letzten oder laufenden Backups (`task`).
 - Läuft schon ein Backup, kommt `already: true` statt eines zweiten Starts. Fehlt der Speicher, kommt `no_remote: true`.
-- Connector-Version 1.12.0.
+- Connector-Version 1.13.0. Hinweis: Die internen Versionen 1.75.0/1.75.1 (Backup-Start ohne die Änderungen von 1.75.0 bis 1.76.1) wurden nie veröffentlicht und sind hierin aufgegangen.
+
+## [1.76.1] – 2026-12-18
+
+### SEO: keine E-Mail-Adressen in der automatischen Beschreibung
+- Hat eine Seite keine eigene Meta-Description, erzeugt das SEO-Modul sie aus dem Seitentext. Sätze mit einer E-Mail-Adresse werden dabei jetzt weggelassen – vorher stand die Adresse unverschleiert in der Meta-Description und der Social-Media-Vorschau im Quelltext (die E-Mail-Verschleierung lässt diese Angaben bewusst unverändert).
+- Die Vorschau im SEO-Kasten des Editors zeigt die automatische Beschreibung genauso.
+- Selbst eingetragene Beschreibungen bleiben unverändert.
+
+## [1.76.0] – 2026-12-18
+
+### Optimierungen: Wartungsseite bei Updates
+- Während WordPress, Plugins oder Themes aktualisiert werden, sehen Besucher statt der englischen Meldung „Briefly unavailable for scheduled maintenance“ jetzt eine **deutsche Wartungsseite** im Design der Anmeldeseite: Logo, Markenfarbe, Überschrift „Gleich sind wir wieder da“ und der Hinweis, dass sich die Seite automatisch neu lädt.
+- Die Seite meldet Suchmaschinen „gleich wieder da“ (Status 503) und lädt sich von selbst neu, sobald das Update fertig ist. Sie ist eigenständig (nichts von außen) und funktioniert auch, während MB All-In-One selbst aktualisiert wird.
+- Neue Karte **„Wartungsseite bei Updates“** in den Optimierungen: Schalter, eigene Überschrift (optional) und „Vorschau ansehen“. Standardmäßig an (wirkt, wenn das Modul Optimierungen eingeschaltet ist), auch im MediaBees-Standard.
+- Technisch: die WordPress-Datei `wp-content/maintenance.php`. Eine vorhandene fremde Datei (anderes Plugin, Hoster) bleibt unverändert; beim Ausschalten, Deaktivieren oder Löschen des Plugins wird die eigene Datei entfernt.
+
+## [1.75.0] – 2026-12-17
+
+### Dashboard: 404-Seite und SSL-Zertifikat
+- Neue Zeile **„404-Seite“** (SEO & Inhalte): prüft, ob im Elementor Theme Builder eine eigene 404-Vorlage veröffentlicht ist und eine Anzeigebedingung hat. Fehlt sie, ist sie nur ein Entwurf oder ohne Bedingung, gibt es einen gelben Hinweis mit Link. Ohne Elementor Pro bleibt die Zeile grau.
+- Neue Zeile **„SSL-Zertifikat“** (Sicherheit & Schutz): Gültig bis wann und von wem; gelb ab 14 Tagen vor Ablauf oder ohne HTTPS, rot bei abgelaufenem oder ungültigem Zertifikat. Wird einmal am Tag und bei „Neu prüfen“ geprüft – direkt vom eigenen Server, ohne externen Dienst.
+- Beide Zeilen gehen wie alle anderen automatisch ans Cockpit.
+- Go-Live-Checkliste: neuer Punkt **„Eigene 404-Seite angelegt (Elementor)“** (Design) – jetzt 25 Punkte.
+
+### Spamschutz: E-Mail-Adressen verschleiern
+- Neuer Schalter: E-Mail-Adressen und E-Mail-Links im Seiteninhalt (auch Elementor-Header und -Footer) werden im Quelltext als HTML-Zeichencodes ausgegeben. Besucher und Screenreader sehen sie ganz normal, Links bleiben anklickbar. Ohne JavaScript und ohne Bilder; Formulare, Skripte, Schema-Daten und Telefonnummern bleiben unverändert.
+- Für Neuinstallationen standardmäßig aus, im MediaBees-Standard an. **Mit diesem Update einmalig auf allen Websites eingeschaltet** (auch wenn eine spätere Version direkt installiert wird).
+
+### Datenschutz: Sammel-Shortcode
+- Neuer Shortcode **`[mb_datenschutz]`** gibt die Datenschutz-Abschnitte aller eingeschalteten Module aus (Statistik, Barrierefreiheit), `ueberschrift="h2…h6|keine"` wie gewohnt.
+- `[mb_datenschutz_statistik]` und `[mb_datenschutz_barrierefreiheit]` funktionieren weiter. Steht einer davon zusätzlich auf derselben Seite, lässt der Sammel-Shortcode diesen Abschnitt weg – kein doppelter Text.
+- Die Prüfung „Datenschutzerklärung vollständig“ erkennt den Sammel-Shortcode und schlägt ihn vor.
+
+### Connector
+- Connector-Version 1.12.0 – das Cockpit erkennt daran Websites mit dem WebDAV-Weg für Backups (seit 1.74.0).
 
 ## [1.74.0] – 2026-12-12
 

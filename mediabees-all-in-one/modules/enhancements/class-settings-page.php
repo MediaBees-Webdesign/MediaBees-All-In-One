@@ -390,9 +390,60 @@ final class Settings_Page {
 				</div>
 			<?php Admin_Ui::card_end(); ?>
 
+			<?php $this->render_maintenance( $settings, $option ); ?>
+
 		</form>
 		<?php
 		Admin_Ui::page_end();
+	}
+
+	/**
+	 * Karte „Wartungsseite bei Updates“.
+	 *
+	 * @param array<string, bool|string> $settings Moduleinstellungen.
+	 * @param string                     $option   Name der Moduloption.
+	 */
+	private function render_maintenance( array $settings, string $option ): void {
+		// Datei auf den aktuellen Stand bringen, damit der Hinweis stimmt.
+		Maintenance_Page::sync_now();
+		$reason = Maintenance_Page::unavailable_reason();
+		Admin_Ui::card_start(
+			'mbaio-enh-maintenance',
+			__( 'Wartungsseite bei Updates', 'mediabees-all-in-one' ),
+			__( 'Während WordPress, Plugins oder Themes aktualisiert werden, zeigt WordPress Besuchern kurz eine Wartungsmeldung – ohne diese Funktion nur auf Englisch („Briefly unavailable for scheduled maintenance“).', 'mediabees-all-in-one' )
+		);
+		Admin_Ui::toggle(
+			array(
+				'id'          => 'mbaio-enh-maintenance-page',
+				'name'        => $option . '[maintenance_page]',
+				'label'       => __( 'Eigene Wartungsseite anzeigen', 'mediabees-all-in-one' ),
+				'description' => __( 'Deutsche Seite im Design der Anmeldeseite mit Logo und Markenfarbe. Sie meldet Suchmaschinen „gleich wieder da“ und lädt sich automatisch neu, sobald das Update fertig ist. Technisch: die Datei wp-content/maintenance.php, die beim Ausschalten wieder entfernt wird.', 'mediabees-all-in-one' ),
+				'checked'     => ! empty( $settings['maintenance_page'] ),
+			)
+		);
+		Admin_Ui::text_field(
+			array(
+				'id'          => 'mbaio-enh-maintenance-heading',
+				'name'        => $option . '[maintenance_title]',
+				'label'       => __( 'Überschrift', 'mediabees-all-in-one' ),
+				'value'       => (string) $settings['maintenance_title'],
+				'description' => __( 'Leer lassen für „Gleich sind wir wieder da“. Der Text darunter ist fest: „Wir aktualisieren gerade unsere Website. Bitte versuchen Sie es in einer Minute erneut.“', 'mediabees-all-in-one' ),
+				'attrs'       => array(
+					'maxlength'   => Maintenance_Page::TITLE_MAX,
+					'placeholder' => Maintenance_Page::DEFAULT_TITLE,
+				),
+			)
+		);
+		if ( '' !== $reason ) {
+			Admin_Ui::notice( 'warning', $reason );
+		}
+		?>
+		<p class="mbaio-setting__desc">
+			<?php esc_html_e( 'Logo und Markenfarbe kommen aus der Karte „Anmeldeseite“.', 'mediabees-all-in-one' ); ?>
+			<a class="mbaio-link" id="mbaio-enh-maintenance-preview" href="<?php echo esc_url( Maintenance_Page::preview_url() ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Vorschau ansehen', 'mediabees-all-in-one' ); ?><span class="screen-reader-text"> <?php esc_html_e( '(öffnet in neuem Tab)', 'mediabees-all-in-one' ); ?></span></a>
+		</p>
+		<?php
+		Admin_Ui::card_end();
 	}
 
 	/**

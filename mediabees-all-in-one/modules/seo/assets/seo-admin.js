@@ -134,9 +134,28 @@
 		return title ? title + ' ' + cfg.separator + ' ' + cfg.siteName : cfg.siteName;
 	}
 
+	// Wie Text::without_emails() in PHP: Sätze mit E-Mail-Adressen fallen aus der automatischen Beschreibung.
+	// RegExp zur Laufzeit gebaut, damit sehr alte Browser nicht am Skript scheitern (dann bleibt der Text, wie er ist).
+	function withoutEmails( text ) {
+		if ( -1 === text.indexOf( '@' ) ) {
+			return text;
+		}
+		try {
+			var mail = new RegExp( '(?:mailto:)?[\\p{L}\\p{N}._%+\\-]+@[\\p{L}\\p{N}\\-]+(?:\\.[\\p{L}\\p{N}\\-]+)*\\.\\p{L}{2,}', 'iu' );
+			if ( ! mail.test( text ) ) {
+				return text;
+			}
+			return singleLine( text.split( new RegExp( '(?<=[.!?…])\\s+', 'u' ) ).filter( function ( part ) {
+				return ! mail.test( part );
+			} ).join( ' ' ) );
+		} catch ( e ) {
+			return text;
+		}
+	}
+
 	function fallbackDescription() {
 		var excerpt = excerptValue();
-		return excerpt ? truncate( excerpt, 155 ) : cfg.autoDescription;
+		return excerpt ? truncate( withoutEmails( singleLine( excerpt ) ), 155 ) : cfg.autoDescription;
 	}
 
 	/* ------------------------------------------------------------------

@@ -85,6 +85,7 @@ final class Plugin {
 		add_action( 'init', array( self::class, 'maybe_flush_rewrite_rules' ), 999 );
 
 		$this->registry->register_hooks();
+		Privacy_Shortcode::register();
 		Module_Guard::heal_after_update();
 		$this->registry->boot_enabled();
 

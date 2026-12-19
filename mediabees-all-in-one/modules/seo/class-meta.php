@@ -468,7 +468,7 @@ final class Meta {
 	}
 
 	/**
-	 * Automatische Beschreibung: Auszug, sonst Anfang des Inhalts.
+	 * Automatische Beschreibung: Auszug, sonst Anfang des Inhalts – ohne Sätze mit E-Mail-Adressen.
 	 *
 	 * @param WP_Post     $post    Beitrag.
 	 * @param string|null $content Optional abweichender Inhalt (ungespeichert).
@@ -483,7 +483,9 @@ final class Meta {
 			return '';
 		}
 
-		$text    = Text::single_line( Text::html_to_text( strip_shortcodes( $source ) ) );
+		$text = Text::single_line( Text::html_to_text( strip_shortcodes( $source ) ) );
+		// Keine E-Mail-Adressen in der automatischen Beschreibung (Sätze damit fallen weg).
+		$text = Text::without_emails( $text );
 		return Text::truncate( $text, 155 );
 	}
 

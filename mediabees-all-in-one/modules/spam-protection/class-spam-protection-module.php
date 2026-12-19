@@ -105,6 +105,11 @@ final class Spam_Protection_Module extends Module {
 		add_action( 'init', array( self::class, 'schedule' ) );
 
 		( new Guard() )->register();
+		// Rohwert lesen: settings() lädt Übersetzungen, boot() läuft vor „init“.
+		$raw = get_option( self::SETTINGS_OPTION, array() );
+		if ( is_array( $raw ) && ! empty( $raw['obfuscate_emails'] ) && ! is_admin() ) {
+			Email_Obfuscator::register();
+		}
 
 		if ( is_admin() ) {
 			$this->register_admin_page();
@@ -305,6 +310,8 @@ final class Spam_Protection_Module extends Module {
 			'skip_logged_in'  => true,
 			'log_enabled'     => true,
 			'retention_days'  => 30,
+			// Seit 1.75.0: E-Mail-Adressen im Seiteninhalt verschleiern (Standard aus; Upgrader schaltet es einmalig ein).
+			'obfuscate_emails' => false,
 		);
 	}
 
@@ -332,7 +339,7 @@ final class Spam_Protection_Module extends Module {
 		$defaults = self::default_settings();
 		$result   = array();
 
-		foreach ( array( 'honeypot', 'js_check', 'time_check', 'link_limit', 'name_links', 'foreign_scripts', 'words_enabled', 'rate_limit', 'skip_logged_in', 'log_enabled' ) as $key ) {
+		foreach ( array( 'honeypot', 'js_check', 'time_check', 'link_limit', 'name_links', 'foreign_scripts', 'words_enabled', 'rate_limit', 'skip_logged_in', 'log_enabled', 'obfuscate_emails' ) as $key ) {
 			$result[ $key ] = ! empty( $value[ $key ] );
 		}
 		foreach ( self::LIMITS as $key => $limit ) {

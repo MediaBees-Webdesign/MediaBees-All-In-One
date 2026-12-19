@@ -58,6 +58,7 @@ final class Enhancements_Module extends Module {
 		'classic_widgets'     => true,
 		'remove_block_styles' => false,
 		'login_modern'        => true,
+		'maintenance_page'    => true,
 	);
 
 	/**
@@ -118,6 +119,7 @@ final class Enhancements_Module extends Module {
 			__( 'Dashboard Widgets ausblenden Willkommen Übersicht aufräumen', 'mediabees-all-in-one' ),
 			__( 'MediaBees-Karte Dashboard Willkommen Kontakt Telefon Bürozeiten Systemübersicht Server PHP-Version Datenbank Backup WPvivid Besucher', 'mediabees-all-in-one' ),
 			__( 'Letzte Anmeldung Benutzerliste Login zuletzt angemeldet', 'mediabees-all-in-one' ),
+			__( 'Wartungsseite Wartungsmodus Updates maintenance.php Briefly unavailable for scheduled maintenance', 'mediabees-all-in-one' ),
 		);
 	}
 
@@ -138,6 +140,8 @@ final class Enhancements_Module extends Module {
 			}
 			( new Login_Modern() )->register();
 		}
+		// Wartungsseite immer anmelden: legt die Datei an bzw. entfernt sie, wenn die Funktion aus ist.
+		Maintenance_Page::register();
 
 		if ( is_admin() ) {
 			$this->register_admin_page();
@@ -161,7 +165,30 @@ final class Enhancements_Module extends Module {
 	/**
 	 * {@inheritDoc}
 	 */
+	public function on_enable(): void {
+		Maintenance_Page::mark_stale();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public function on_disable(): void {
+		Maintenance_Page::remove();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public static function on_plugin_deactivate(): void {
+		Maintenance_Page::remove();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
 	public static function uninstall(): void {
+		Maintenance_Page::remove();
+		delete_transient( Maintenance_Page::CHECK_TRANSIENT );
 		delete_option( self::SETTINGS_OPTION );
 		delete_option( self::LEGACY_CLASSIC_EDITOR_OPTION );
 		delete_option( Admin_Menu::OPTION );
@@ -233,6 +260,8 @@ final class Enhancements_Module extends Module {
 			'last_login'            => false,
 			'duplicate_menus'       => false,
 			'mute_update_mails'     => true,
+			'maintenance_page'      => true,
+			'maintenance_title'     => '',
 		);
 	}
 
@@ -250,7 +279,7 @@ final class Enhancements_Module extends Module {
 	}
 
 	/**
-	 * Bereinigt die Einstellungen (nur bekannte Schlüssel, Ja/Nein; Login-Farbe als #rrggbb oder '').
+	 * Bereinigt die Einstellungen (nur bekannte Schlüssel, Ja/Nein; Login-Farbe als #rrggbb oder '', Überschrift der Wartungsseite als Text).
 	 *
 	 * @param mixed $value Rohwert.
 	 * @return array<string, bool|string>
@@ -264,6 +293,8 @@ final class Enhancements_Module extends Module {
 		// Leer oder Haken „Automatisch“ = Elementor-Primärfarbe.
 		$color                 = isset( $value['login_color'] ) && is_string( $value['login_color'] ) ? \MediaBees\AIO\Elementor_Colors::hex( $value['login_color'] ) : '';
 		$result['login_color'] = ! empty( $value['login_color_auto'] ) ? '' : $color;
+		// Überschrift der Wartungsseite ('' = Standard).
+		$result['maintenance_title'] = Maintenance_Page::sanitize_title( $value['maintenance_title'] ?? '' );
 		return $result;
 	}
 }

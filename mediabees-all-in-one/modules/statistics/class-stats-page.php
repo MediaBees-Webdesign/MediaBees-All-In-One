@@ -547,7 +547,13 @@ final class Stats_Page {
 
 		<?php Admin_Ui::card_start( 'mbaio-st-privacy', __( 'Datenschutz', 'mediabees-all-in-one' ), __( 'Die Statistik arbeitet ohne Cookies, ohne Speicher im Browser, ohne IP-Adressen in der Datenbank und ohne externe Dienste. Ob sie trotzdem eine Einwilligung braucht, wird rechtlich unterschiedlich gesehen – bitte mit dem Datenschutzbeauftragten des Kunden klären (keine Rechtsberatung).', 'mediabees-all-in-one' ) ); ?>
 			<h3 class="mbaio-st-sub"><?php esc_html_e( 'Shortcode für die Datenschutzerklärung', 'mediabees-all-in-one' ); ?></h3>
-			<p class="mbaio-card__desc"><?php esc_html_e( 'Füge den Shortcode in die Datenschutzerklärung ein (Elementor: Shortcode-Widget). Der Text bleibt so immer aktuell. Ist das Statistik-Modul aus, zeigt der Shortcode nichts an.', 'mediabees-all-in-one' ); ?></p>
+			<p class="mbaio-card__desc"><?php esc_html_e( 'Empfohlen: der Sammel-Shortcode. Er zeigt die Abschnitte aller eingeschalteten Module (Statistik, Barrierefreiheit) – ein Shortcode für alles. Einfach in die Datenschutzerklärung einfügen (Elementor: Shortcode-Widget).', 'mediabees-all-in-one' ); ?></p>
+			<div class="mbaio-st-export mbaio-st-shortcode">
+				<label class="screen-reader-text" for="mbaio-st-shortcode-all"><?php esc_html_e( 'Sammel-Shortcode', 'mediabees-all-in-one' ); ?></label>
+				<input type="text" id="mbaio-st-shortcode-all" class="mbaio-input code" readonly value="<?php echo esc_attr( '[' . \MediaBees\AIO\Privacy_Shortcode::SHORTCODE . ']' ); ?>" />
+				<button type="button" class="button mbaio-button-ghost" data-mbaio-st-copy="mbaio-st-shortcode-all"><?php esc_html_e( 'Shortcode kopieren', 'mediabees-all-in-one' ); ?></button>
+			</div>
+			<p class="mbaio-card__desc"><?php esc_html_e( 'Nur dieser Abschnitt (funktioniert weiterhin). Ist das Statistik-Modul aus, zeigt der Shortcode nichts an.', 'mediabees-all-in-one' ); ?></p>
 			<div class="mbaio-st-export mbaio-st-shortcode">
 				<label class="screen-reader-text" for="mbaio-st-shortcode"><?php esc_html_e( 'Shortcode', 'mediabees-all-in-one' ); ?></label>
 				<input type="text" id="mbaio-st-shortcode" class="mbaio-input code" readonly value="<?php echo esc_attr( '[' . Privacy_Text::SHORTCODE . ']' ); ?>" />

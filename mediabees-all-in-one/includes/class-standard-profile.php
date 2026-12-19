@@ -75,6 +75,7 @@ final class Standard_Profile {
 					'login_modern'        => __( 'Modernes Login-Design', 'mediabees-all-in-one' ),
 					'last_login'          => __( 'Spalte „Letzte Anmeldung“', 'mediabees-all-in-one' ),
 					'mute_update_mails'   => __( 'Update-Mails abschalten', 'mediabees-all-in-one' ),
+					'maintenance_page'    => __( 'Wartungsseite bei Updates', 'mediabees-all-in-one' ),
 					'duplicate_menus'     => __( 'Menüs duplizieren', 'mediabees-all-in-one' ),
 				),
 			),
@@ -90,6 +91,11 @@ final class Standard_Profile {
 					'replace'    => __( 'Datei ersetzen erlauben', 'mediabees-all-in-one' ),
 					'svg'        => __( 'SVG-Upload erlauben', 'mediabees-all-in-one' ),
 				),
+			),
+			'spam-protection' => array(
+				Modules\Spam_Protection\Spam_Protection_Module::SETTINGS_OPTION,
+				Modules\Spam_Protection\Spam_Protection_Module::class,
+				array( 'obfuscate_emails' => __( 'E-Mail-Adressen verschleiern', 'mediabees-all-in-one' ) ),
 			),
 			'root-files'    => array(
 				Modules\Root_Files\Root_Files_Module::SETTINGS_OPTION,

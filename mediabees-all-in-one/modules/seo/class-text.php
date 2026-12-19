@@ -305,6 +305,35 @@ final class Text {
 	}
 
 	/**
+	 * E-Mail-Adresse (auch mit Umlauten und „mailto:“ davor).
+	 */
+	private const EMAIL_RE = '/(?:mailto:)?[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}/iu';
+
+	/**
+	 * Entfernt Sätze mit E-Mail-Adressen (für automatisch erzeugte Beschreibungen – eine Adresse
+	 * gehört nicht in Suchergebnisse und stünde dort unverschleiert im Quelltext).
+	 * Ganze Sätze statt nur der Adresse, damit keine Satzreste wie „Schreiben Sie an oder an.“ bleiben.
+	 *
+	 * @param string $text Einzeiliger Text.
+	 */
+	public static function without_emails( string $text ): string {
+		if ( false === strpos( $text, '@' ) || ! preg_match( self::EMAIL_RE, $text ) ) {
+			return $text;
+		}
+		$parts = preg_split( '/(?<=[.!?…])\s+/u', $text );
+		if ( ! is_array( $parts ) ) {
+			return '';
+		}
+		$keep = array();
+		foreach ( $parts as $part ) {
+			if ( ! preg_match( self::EMAIL_RE, $part ) ) {
+				$keep[] = $part;
+			}
+		}
+		return self::single_line( implode( ' ', $keep ) );
+	}
+
+	/**
 	 * Kürzt an einer Wortgrenze und hängt „…“ an.
 	 *
 	 * @param string $text Text.
